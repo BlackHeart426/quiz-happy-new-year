@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "title": "Зимние письма",
+  "rounds": [
+    {
+      "title": "Музыкальное письмо",
+      "categories": [
+        {
+          "title": "Песни по описанию",
+          "questions": [
+            {
+              "id": "sleigh-bells",
+              "points": 100,
+              "title": "Поездка на санях",
+              "prompt": "Одна лошадь везёт открытые сани, а колокольчики звенят всю дорогу. Как называется песня?",
+              "answer": "Jingle Bells",
+              "answerMedia": [
+                { "type": "audio", "src": "media/jingle-bells.wav", "label": "Послушать мелодию" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Зимние традиции",
+      "categories": [
+        {
+          "title": "Праздничный стол",
+          "questions": [
+            { "id": "fruit", "points": 250, "prompt": "Какой оранжевый цитрус прячется в новогоднем подарке и легко делится на дольки?", "answer": "Мандарин" }
+          ]
+        }
+      ]
+    }
+  ]
+}

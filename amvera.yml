@@ -1,0 +1,11 @@
+meta:
+  environment: node
+  toolchain:
+    name: npm
+    version: 22
+build:
+  skip: true
+run:
+  scriptName: v2/server.mjs
+  persistenceMount: /data
+  containerPort: 4179

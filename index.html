@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071933">
+  <title>Почта Деда Мороза · Семейный квиз</title>
+  <link rel="stylesheet" href="quiz.css?v=pack">
+  <script src="sparkler.js" defer></script>
+  <script src="quiz-pack.js" defer></script>
+  <script src="quiz-demo.js" defer></script>
+  <script src="quiz.js?v=pack" defer></script>
+</head>
+<body>
+  <div id="snowfall" aria-hidden="true" hidden></div>
+  <main id="content" tabindex="-1"></main>
+  <footer>
+    <ul id="players" aria-label="Счёт участников"></ul>
+    <div class="scene-controls">
+      <button type="button" data-action="snow" data-tid="snow" aria-label="Снег" title="Снег" aria-pressed="false"><span aria-hidden="true">❄</span></button>
+      <button type="button" data-action="fullscreen" data-tid="fullscreen" aria-label="На весь экран" title="На весь экран" aria-pressed="false"><span aria-hidden="true">⛶</span></button>
+      <button type="button" popovertarget="settings" data-tid="settings" aria-label="Настройки" title="Настройки"><span aria-hidden="true">⚙︎</span></button>
+    </div>
+  </footer>
+  <section id="settings" popover aria-labelledby="settings-title">
+    <h2 id="settings-title">Настройки</h2>
+    <form id="timer-settings">
+      <label for="question-seconds">Время на ответ, сек.</label>
+      <input id="question-seconds" data-tid="question-seconds" type="number" inputmode="numeric" min="1" max="600" step="1" value="30" required aria-describedby="timer-help">
+      <small id="timer-help">Для следующих вопросов · от 1 до 600 секунд</small>
+      <label for="quiz-file">Набор вопросов</label>
+      <small id="active-pack"></small>
+      <input type="file" id="quiz-file" data-tid="quiz-file" accept=".json,application/json">
+      <small><a href="quiz-example.json" download data-tid="pack-example">Скачать пример JSON</a></small>
+      <div id="pack-options" hidden>
+        <small>Сохранение начнёт новую игру с нулевым счётом.</small>
+        <label for="pack-folder">Папка с JSON и медиафайлами</label>
+        <input type="file" id="pack-folder" data-tid="pack-folder" webkitdirectory multiple>
+        <small>Для своих вложений выберите папку, в которой лежит JSON. Для текстовых вопросов и примера достаточно файла.</small>
+      </div>
+      <p id="pack-error" role="alert"></p>
+      <div class="settings-actions">
+        <button type="button" class="plain" popovertarget="settings" popovertargetaction="hide" data-tid="cancel-settings">Отмена</button>
+        <button type="submit" class="primary" data-tid="save-settings">Сохранить</button>
+      </div>
+    </form>
+  </section>
+  <noscript>Для просмотра экранов включите JavaScript в браузере.</noscript>
+</body>
+</html>

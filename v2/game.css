@@ -1,0 +1,28 @@
+body { padding: clamp(46px,8vh,96px) 0; }
+main { width: min(860px,76%); color: var(--cream); text-align:center }
+h1,h2 {font-family:var(--heading-serif)}
+h1 {font-size:clamp(34px,4vw,60px);margin:6px 0 22px}
+h2 {margin: 16px 0;font-size:clamp(24px,2.6vw,38px)}
+#role,.caption {font-size:14px;letter-spacing:.06em;color:var(--gold)}
+p {line-height:1.5}
+button:disabled {opacity:.5;cursor:default}
+.panel,details {background:#081e31f0;border:1px solid #ae8a535e;border-radius:14px;padding:clamp(14px,2vw,25px);margin:14px auto}
+summary {cursor:pointer;font-weight:650}
+a {color:var(--gold);overflow-wrap:anywhere}
+.choices,.scores {display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:16px 0}
+.hero {display:grid;justify-items:center;gap:5px}
+.choices .hero {padding:10px 14px}
+.portrait {--portrait-size:46px}
+.scores .hero {min-width:70px}
+.line {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.line strong {min-width:100px}
+input,textarea {font:inherit;color:var(--cream);background:var(--night);border:1px solid #ac8d60;border-radius:7px;padding:9px}
+input[type=number]{width:5em}
+textarea {width:100%;resize:vertical;min-height:90px;margin:8px auto}
+textarea:disabled {opacity:.75}
+.prompt-text {font-size:clamp(20px,2.2vw,31px);white-space:pre-line;overflow-wrap:anywhere}
+#progress {width:min(270px,80%);margin:28px auto}
+#progress i {animation:none}
+#progress[data-expired] .ember {display:none}
+#message,.feedback {min-height:1.4em;color:var(--gold);margin-top:10px}
+@media(max-width:600px){main{width:90%}.choices{gap:6px}.hero{font-size:14px}.panel{padding:12px}}
