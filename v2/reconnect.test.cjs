@@ -13,12 +13,12 @@ async function startTask(page, id) {
   await control(page,'reveal').waitFor();
 }
 
-async function showAnswers(host) {
+async function showAnswers(host, title = 'Ответы игроков') {
   await control(host, 'show-answers').waitFor();
   assert(await host.locator('.answer h2').isVisible());
   assert.equal(await host.locator('.review-card').count(), 0);
   await control(host, 'show-answers').click();
-  await host.getByRole('dialog', {name:'Ответы игроков'}).waitFor();
+  await host.getByRole('dialog', {name:title}).waitFor();
 }
 
 async function setSeconds(host, seconds) {
@@ -664,13 +664,13 @@ test('Папка загруженного пака передаёт медиа �
   await host.waitForFunction(()=>document.querySelector('.question-media-stage img')?.naturalWidth>0);
 });
 
-test('Офлайн счёт виден только на табло, начисление можно изменить и отменить',async t=>{
+test('Офлайн в окне начисления доступно несколько игроков без ответов и отдельная отмена',async t=>{
   const browser=await chromium.launch({channel:'chrome'});
   t.after(()=>browser.close());
   const page=await browser.newPage();
   await page.goto(require('node:url').pathToFileURL(join(__dirname,'..','index.html')).href);
   const strip=page.locator('#players');
-  const picker=control(page,'award-picker');
+  const mark=i=>control(page,'mark').nth(i);
   assert.equal(await strip.isVisible(),false);
   await control(page,'board').click();
   assert.equal(await strip.locator('li:visible').count(),6);
@@ -678,18 +678,55 @@ test('Офлайн счёт виден только на табло, начис�
   assert.equal(await strip.isVisible(),false);
   await control(page,'reveal').click();
   assert.equal(await strip.isVisible(),false);
-  await picker.selectOption('0');
+  await showAnswers(page, 'Начислить баллы');
+  assert.equal(await page.locator('.review-card').count(),6);
+  assert.equal(await page.locator('.review-key,.review-card p,.unanswered').count(),0);
+  assert.equal(await mark(0).innerText(),'Засчитать +300');
+  await mark(0).click();
+  await mark(1).click();
+  assert.deepEqual(await page.locator('.review-card strong').allTextContents(),
+    ['300 очк.','300 очк.', ...Array(4).fill('0 очк.')]);
+  await page.keyboard.press('Escape');
+  await page.locator('.review').waitFor({state:'detached'});
+  assert(await page.locator('.answer h2').isVisible());
   await page.reload();
-  assert.equal(await picker.inputValue(),'0');
+  await showAnswers(page, 'Начислить баллы');
+  assert.equal(await mark(0).getAttribute('aria-pressed'),'true');
+  assert.equal(await mark(1).getAttribute('aria-pressed'),'true');
   assert.equal(await strip.isVisible(),false);
-  await picker.selectOption('1');
-  await control(page,'board').click();
+  await mark(0).click();
+  await control(page,'review-board').click();
   assert.deepEqual(await strip.locator('.score-number').allTextContents(),['0','300','0','0','0','0']);
   await startTask(page, 'card-0-2');
   await control(page,'reveal').click();
-  await picker.selectOption('');
+  await showAnswers(page, 'Начислить баллы');
+  await mark(1).click();
+  await control(page,'close-review').click();
   await control(page,'board').click();
   assert.deepEqual(await strip.locator('.score-number').allTextContents(),Array(6).fill('0'));
   await control(page,'finish').click();
   assert.equal(await strip.isVisible(),false);
+});
+
+test('Офлайн старое начисление одному игроку можно дополнить в узком окне', async t=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:375,height:667}});
+  await page.goto(require('node:url').pathToFileURL(join(__dirname,'..','index.html')).href);
+  await control(page,'board').click();
+  await startTask(page,'card-0-0');
+  await control(page,'reveal').click();
+  await page.evaluate(()=>{
+    const key='winter-quiz.game-session';
+    const saved=JSON.parse(sessionStorage.getItem(key));
+    saved.awards=[['0-0',{player:0,points:100}]];
+    sessionStorage.setItem(key, JSON.stringify(saved));
+  });
+  await page.reload();
+  await showAnswers(page,'Начислить баллы');
+  assert.equal(await page.locator('.review').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  assert.equal(await control(page,'mark').first().getAttribute('aria-pressed'),'true');
+  await control(page,'mark').last().click();
+  await control(page,'review-board').click();
+  assert.deepEqual(await page.locator('#players .score-number').allTextContents(),['100','0','0','0','0','100']);
 });

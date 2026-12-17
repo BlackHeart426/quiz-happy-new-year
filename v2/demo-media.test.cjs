@@ -126,8 +126,8 @@ test('Все форматы демо меняют содержимое одно�
       const box=await checkWindow(page,q,true);
       assert.deepEqual(box,before[i],q.id+' — окно осталось на месте');
       const footer=await page.locator('footer').boundingBox();
-      const bottom=page===host ? await control(page,'show-answers').boundingBox() : box;
-      assert(bottom.y>=box.y+box.height+10 || page===offline,q.id+' — кнопка ответов под окном');
+      const bottom=await control(page,'show-answers').boundingBox();
+      assert(bottom.y>=box.y+box.height+10,q.id+' — кнопка ответов под окном');
       assert(bottom.y+bottom.height<=footer.y,q.id+' — всё видно до нижней панели');
       await control(page,'board').click();
     }));

@@ -352,7 +352,49 @@ audio { width: min(100%,330px); min-width: 0 }
   border-radius: 6px; text-align: center; white-space: nowrap;
   color: #f2d9a7; background: #071a2ded; font-variant-numeric: tabular-nums; line-height: 1.25;
 }
-#award-picker { min-height: 42px; color: var(--gold); cursor: pointer; text-align: center }
+
+:is(.invitation,.review) {
+  color:var(--cream); background:linear-gradient(145deg,#102c47,var(--night));
+  width:min(480px,94vw); border:1px solid #bc955b; border-radius:18px;
+  text-align:center; padding:32px 24px 24px; box-shadow:0 20px 80px #0009;
+}
+:is(.invitation,.review)::backdrop {background:#021022ab; backdrop-filter:blur(4px)}
+:is(.invitation,.review) h2 {font:700 clamp(22px,3vw,29px) var(--heading-serif); margin:0 10px 12px}
+:is(.invitation,.review) form button {position:absolute; top:6px; right:6px; padding:3px 9px; font-size:19px; border:none}
+.show-answers {margin:0 auto}
+.review {width:min(940px,94vw); max-height:90dvh; overscroll-behavior:contain; padding:26px}
+.review:has(.review-card:only-child) {width:min(480px,94vw)}
+.review:has(.review-card:nth-child(2):last-child,.review-card:nth-child(4):last-child) {width:min(720px,94vw)}
+.review-key {font:700 clamp(19px,2vw,26px)/1.2 var(--heading-serif); color:var(--gold); overflow-wrap:anywhere}
+.review-notice:not(:empty) {margin-bottom:12px; color:var(--gold)}
+#answers {
+  display:grid; gap:14px; margin:22px auto;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));
+}
+.review-card {
+  background:linear-gradient(125deg,#fff6df,#f5e5c9); padding:15px;
+  color:#352833; border:1px solid #d1ad72; border-radius:12px;
+  display:flex; flex-direction:column; gap:12px; text-align:left;
+}
+.review-card header {display:flex; align-items:center; gap:10px; --portrait-size:38px}
+.review-card .portrait {flex:none}
+.review-card h3 {font:700 19px var(--heading-serif); color:#732838; margin:0; overflow-wrap:anywhere}
+.review-card strong {margin-left:auto; white-space:nowrap; font-size:14px; font-variant-numeric:tabular-nums}
+.review-card p {white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.35; font-size:18px}
+.review-card button {margin-top:auto; padding:9px; background:transparent; color:#752b37; border-color:#ad7969}
+.review-card button:hover {border-color:#792c39; background:#fff9eb}
+.review-card button:focus-visible {outline-color:#792c39; outline-offset:1px}
+.review-card button[aria-pressed=true] {background:#792c39; color:var(--cream); border-color:#792c39}
+.review-card.unanswered {background:#0d263c; color:#dccdb8; border-color:#887852}
+.review-card.unanswered h3 {color:var(--cream)}
+.review-card.unanswered button[aria-pressed=false] {color:var(--cream);border-color:#ad8b57}
+.review-card.unanswered button[aria-pressed=false]:hover {background:#fff2d61a}
+@media(max-width:600px) {
+  .review {padding:26px 14px 16px}
+  .review-card {gap:8px; padding:12px}
+  .show-answers {padding:10px; font-size:14px}
+}
+
 .winners { display: flex; justify-content: center; gap: 8px; margin-top: 10px }
 @media(max-width: 600px) {
   footer { gap: 3px; padding: 6px 4px }

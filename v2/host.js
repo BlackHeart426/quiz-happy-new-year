@@ -51,52 +51,6 @@ globalThis.quizHost = (() => {
       startCountdown(q.duration,Math.max(0,remainingUntil-performance.now()));
       return;
     }
-    content.querySelector('.question-actions').insertAdjacentHTML('beforeend',
-      '<button type="button" class="primary show-answers" data-tid="show-answers" data-action="show-answers" aria-haspopup="dialog" hidden>Показать ответы игроков</button>');
-  }
-
-  function openReview() {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'review';
-    dialog.setAttribute('aria-labelledby','review-title');
-    dialog.innerHTML = `<form method="dialog"><button class="plain" aria-label="Закрыть" data-tid="close-review">×</button></form>
-      <h2 id="review-title">Ответы игроков</h2>
-      <p class="review-key">${escapeHtml(state.correct)}</p>
-      <div id="answers"></div>
-      <p class="review-notice" role="status">${escapeHtml(notice.textContent)}</p>
-      <button class="primary" type="button" data-action="board" data-tid="review-board">К табло →</button>`;
-    content.querySelector('.question').append(dialog);
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-    updateReview();
-    dialog.showModal();
-  }
-
-  function updateReview() {
-    if (state.phase!=='review') return;
-    content.querySelector('.show-answers').hidden = !state.heroes.some(hero=>hero.taken);
-    const answers = content.querySelector('#answers');
-    if (!answers) return;
-    // Ответы уже зафиксированы. При начислении сохраняем фокус и прокрутку.
-    state.heroes.forEach((hero,i)=>{
-      if (!hero.taken) return;
-      let card = answers.querySelector(`[data-player="${i}"]`);
-      if (!card) {
-        const answer = state.answers[i];
-        card = document.createElement('article');
-        card.dataset.player = i;
-        card.className = 'review-card' + (answer ? '' : ' unanswered');
-        card.innerHTML = `<header>${portrait(i)}<h3>${hero.name}</h3><strong></strong></header>
-          <p>${escapeHtml(answer || 'Без ответа')}</p>
-          <button class="plain" data-tid="${answer ? 'mark' : 'oral-' + i}" data-action="mark" data-hero="${i}"></button>`;
-        answers.append(card);
-      }
-      card.querySelector('strong').textContent = hero.score + ' очк.';
-      const button = card.querySelector('button');
-      const marked = state.marked.includes(i);
-      const label = state.answers[i] ? 'Засчитать +' : 'Засчитать устно +';
-      button.setAttribute('aria-pressed',String(marked));
-      button.textContent = marked ? '✓ Засчитано · Отменить' : label + state.question.points;
-    });
   }
 
   function showNotice(text) {
@@ -134,7 +88,6 @@ globalThis.quizHost = (() => {
       content.focus({preventScroll:true});
       window.scrollTo(0,0);
     } else refreshScores();
-    updateReview();
     updateInvitation();
     if (s.phase==='open') {
       const back = content.querySelector('[data-action="board"]');
@@ -197,7 +150,6 @@ globalThis.quizHost = (() => {
       return;
     }
     if (pending) return;
-    if (id==='show-answers') { openReview(); return; }
     let data;
     switch(id) {
       case 'card': {

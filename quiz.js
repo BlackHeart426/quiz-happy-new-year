@@ -89,7 +89,7 @@ function score(player) {
   if (network) return network.state.heroes[player].score;
   let points = adjustments[player];
   for (const award of awards.values()) {
-    if (award.player === player) points += award.points;
+    if (award.players.includes(player)) points += award.points;
   }
   return points;
 }
@@ -127,6 +127,7 @@ function refreshScores() {
       number.setAttribute('aria-label', animal + ', очки: ' + value);
     }
   });
+  if (screen === 'card') updateReview();
   if (screen === 'finish') {
     const scores = animals.map((_, i) => score(i));
     const active = scores.map((_,i)=>i).filter(i=>!network || network.state.heroes[i].taken || scores[i]!==0);
@@ -138,26 +139,66 @@ function refreshScores() {
   }
 }
 
-// В локальной игре за вопрос можно наградить одного игрока или снять начисление.
-function awardPicker(card) {
-  const recipient = awards.get(card.id)?.player;
-  const options = animals.map((name, i) =>
-    `<option value="${i}"${i === recipient ? ' selected' : ''}>${name} · +${card.points}</option>`
-  ).join('');
-  return `<select class="plain" id="award-picker" data-tid="award-picker" aria-label="Кому начислить ${card.points} очков">
-    <option value="">${recipient === undefined ? 'Начислить +' + card.points : 'Отменить начисление'}</option>${options}
-  </select>`;
+function openReview() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'review';
+  dialog.setAttribute('aria-labelledby','review-title');
+  dialog.innerHTML = `<form method="dialog"><button class="plain" aria-label="Закрыть" data-tid="close-review">×</button></form>
+    <h2 id="review-title">${network ? 'Ответы игроков' : 'Начислить баллы'}</h2>
+    ${network ? `<p class="review-key">${escapeHtml(currentCard().answer)}</p>` : ''}
+    <div id="answers"></div>
+    <p class="review-notice" role="status">${escapeHtml(document.querySelector('.host-notice')?.textContent || '')}</p>
+    <button class="primary" type="button" data-action="board" data-tid="review-board">К табло →</button>`;
+  content.querySelector('.question').append(dialog);
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  updateReview();
+  dialog.showModal();
 }
-content.addEventListener('change', event => {
-  const picker = event.target;
-  if (picker.id !== 'award-picker') return;
+
+function updateReview() {
+  const trigger = content.querySelector('.show-answers');
+  if (!trigger) return;
+  const state = network?.state;
+  if (state) trigger.hidden = !state.heroes.some(hero => hero.taken);
+  const list = content.querySelector('#answers');
+  if (!list) return;
   const card = currentCard();
-  if (picker.value === '') awards.delete(card.id);
-  else awards.set(card.id, {player: Number(picker.value), points: card.points});
-  picker.options[0].textContent = picker.value === '' ? 'Начислить +' + card.points : 'Отменить начисление';
+  const marked = state ? state.marked : awards.get(card.id)?.players || [];
+  // Обновляем очки на месте, чтобы сохранить прокрутку и фокус на кнопке.
+  animals.forEach((name, i) => {
+    if (state && !state.heroes[i].taken) return;
+    const answer = state?.answers[i];
+    const oral = state && !answer;
+    let item = list.querySelector(`[data-player="${i}"]`);
+    if (!item) {
+      item = document.createElement('article');
+      item.dataset.player = i;
+      item.className = 'review-card' + (oral ? ' unanswered' : '');
+      item.innerHTML = `<header>${portrait(i)}<h3>${name}</h3><strong></strong></header>
+        ${state ? `<p>${escapeHtml(answer || 'Без ответа')}</p>` : ''}
+        <button type="button" class="plain" data-tid="${oral ? 'oral-' + i : 'mark'}" data-action="mark" data-hero="${i}"></button>`;
+      list.append(item);
+    }
+    item.querySelector('strong').textContent = score(i) + ' очк.';
+    const button = item.querySelector('button');
+    const selected = marked.includes(i);
+    const label = oral ? 'Засчитать устно +' : 'Засчитать +';
+    button.setAttribute('aria-pressed', String(selected));
+    button.textContent = selected ? '✓ Засчитано · Отменить' : label + card.points;
+    button.setAttribute('aria-label', name + ', ' + button.textContent);
+  });
+}
+
+function toggleAward(player) {
+  const {id, points} = currentCard();
+  const recipients = new Set(awards.get(id)?.players);
+  if (recipients.has(player)) recipients.delete(player);
+  else recipients.add(player);
+  if (recipients.size) awards.set(id, {players: [...recipients], points});
+  else awards.delete(id);
   refreshScores();
   saveGame();
-});
+}
 
 function action(id, label, className = 'primary') {
   return '<button type="button" class="' + className + '" data-tid="' + id + '" data-action="' + id + '">' + label + '</button>';
@@ -252,7 +293,8 @@ function question(phase) {
   const topic = pack.rounds[roundIndex].topics[row];
   const card = topic.cards[col];
   const panel = taskPanel(card, phase === 'review');
-  const controls = phase === 'open' ? action('reveal', 'Показать ответ') : network ? '' : awardPicker(card);
+  const controls = phase === 'open' ? action('reveal', 'Показать ответ')
+    : `<button type="button" class="primary show-answers" data-tid="show-answers" data-action="show-answers" aria-haspopup="dialog">${network ? 'Показать ответы игроков' : 'Начислить баллы'}</button>`;
   return `<section class="scene question"><div class="card-head">${action('board','← К табло','plain')}<span class="plaque">Вопрос за ${card.points}</span><span class="category">${escapeHtml(topic.title)}</span></div>
     <div class="countdown">${phase === 'open' ? `
       <span class="countdown-track" aria-hidden="true"><i><quiz-sparkler class="ember"></quiz-sparkler></i></span>
@@ -301,7 +343,10 @@ function restoreGame() {
     ({roundIndex, row, col, screen, questionDeadline, questionDuration} = saved);
     cardPhase = saved.cardPhase === 'review' || saved.revealed ? 'review' : 'open';
     for (const id of saved.played) played.add(id);
-    for (const [id, award] of saved.awards) awards.set(id, award);
+    for (const [id, award] of saved.awards) {
+      // В старых партиях за вопрос был только один получатель.
+      awards.set(id, {players: award.players ?? [award.player], points: award.points});
+    }
     saved.adjustments.forEach((value, i) => { if (i < adjustments.length) adjustments[i] = value; });
     if (screen === 'card' && cardPhase === 'open' && !questionDeadline) {
       questionDeadline = Date.now() + (questionDuration || questionSeconds) * 1000;
@@ -372,10 +417,12 @@ document.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const next = button.dataset.action;
+  if (next === 'show-answers') { openReview(); return; }
   if (network && !['snow','fullscreen','attachment','question-attachment','music','sound'].includes(next)) {
     await network.click(next, button);
     return;
   }
+  if (next === 'mark') { toggleAward(Number(button.dataset.hero)); return; }
   if (next === 'score-up' || next === 'score-down') {
     adjustments[Number(button.dataset.player)] += next === 'score-up' ? 100 : -100;
     refreshScores();
