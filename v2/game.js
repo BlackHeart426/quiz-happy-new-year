@@ -11,11 +11,8 @@ async function request(data) {
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 }
-function scoreList(s) {
-  return s.heroes.map((h,i)=>h.taken ? '<div class="hero">'+portrait(i)+'<span>'+html(h.name)+'</span><strong>'+h.score+'</strong></div>' : '').join('');
-}
 function board() {
-  return '<h2>Вы в игре</h2><p>Когда ведущий откроет вопрос, здесь появится поле для ответа.</p><div class="scores"></div>';
+  return '<h2>Вы в игре</h2><p>Когда ведущий откроет вопрос, здесь появится поле для ответа.</p><p class="own-score" aria-live="polite"></p>';
 }
 const draftKey='quiz-v2-answer-draft';
 function readDraft(s){
@@ -33,7 +30,18 @@ function rememberDraft(s,text){
 }
 function card(s) {
   const q=s.question;
-  let body='<p class="caption">'+html(q.category)+' · '+q.points+' очков</p><h2>'+html(q.title || s.round)+'</h2><p class="prompt-text">'+html(q.prompt)+'</p>';
+  let body='<p class="caption">'+html(q.category)+' · '+q.points+' очков</p>';
+  function media(items) {
+    return (items || []).map(item=>item.type==='image'
+      ? '<figure><img class="question-asset" src="'+html(item.url)+'" alt="'+html(item.label)+'"></figure>'
+      : '<figure><figcaption>'+html(item.label)+'</figcaption><'+item.type+' class="question-asset" controls playsinline preload="metadata" src="'+html(item.url)+'"></'+item.type+'></figure>').join('');
+  }
+  const items=s.phase==='review' ? s.media : q.media;
+  body+=questionPanel(q,{
+    hasQuestionMedia:q.media.length>0,
+    media:items.length ? '<div class="media-wrap">'+media(items)+'</div>' : '',
+    answer:s.correct, answerLabel:'Время вышло · Правильный ответ'
+  },html);
   if(s.phase==='open') body+='<div id="progress" class="countdown-track" role="progressbar" aria-label="Оставшееся время в секундах" aria-valuemin="0" aria-valuemax="'+q.duration+'"><i aria-hidden="true"><quiz-sparkler class="ember"></quiz-sparkler></i></div>';
   {
     const open=s.phase==='open';
@@ -43,7 +51,6 @@ function card(s) {
       (open?'<button class="primary" type="submit" data-tid="send-answer" disabled>Отправить ответ</button>':'')+
       '<p class="feedback" role="status" id="saved">'+feedback+'</p></form>';
   }
-  if(s.phase==='review') body+='<p class="caption">Время вышло · Правильный ответ</p><h2>'+html(s.correct)+'</h2>';
   return body;
 }
 function clock() {
@@ -70,19 +77,20 @@ function apply(s) {
   const phase=s.hero===null?'choose':s.phase;
   const key=[phase,s.question?.turn,s.roundIndex ?? s.round,s.hero].join('|');
   const fresh=key!==layout;
-  if(s.question){
+  if(phase==='open'){
     const deadline=performance.now()+s.question.deadline-s.now;
-    remainingUntil=state?.question?.turn===s.question.turn ? Math.min(deadline,remainingUntil) : deadline;
+    remainingUntil=state?.phase==='open' && state.question.turn===s.question.turn ? Math.min(deadline,remainingUntil) : deadline;
   }
   const prior=state;
   state=s;
   if(!fresh && drawn===s.revision){clock();return;}
   layout=key; drawn=s.revision;
-  document.querySelector('h1').textContent=s.title;
+  document.querySelector('header h1').textContent=s.title;
   if(fresh) {
+    scene.closest('main').scrollTop=0;
     if(phase==='choose') scene.innerHTML='<h2>Выберите героя</h2><div class="choices"></div><p id="return-help" hidden>Уже выбрали героя? Откройте прежнюю ссылку в том же браузере.</p>';
     else if(phase==='board')scene.innerHTML=board(s);
-    else if(phase==='finish')scene.innerHTML='<h2>Итоги игры</h2><div class="scores"></div>';
+    else if(phase==='finish')scene.innerHTML='<h2>Итоги игры</h2><p class="own-score" aria-live="polite"></p>';
     else { scene.innerHTML=card(s); }
     message.textContent='';
   }
@@ -98,8 +106,8 @@ function apply(s) {
     document.querySelector('#saved').textContent=input.value.trim()===s.ownAnswer?'Ответ отправлен':'Изменения ещё не отправлены';
   }
   if(s.hero!==null)document.querySelector('#role').textContent='Ваш герой · '+s.heroes[s.hero].name;
-  const scores=document.querySelector('.scores');
-  if(scores)scores.innerHTML=scoreList(s);
+  const ownScore=scene.querySelector('.own-score');
+  if(ownScore)ownScore.textContent='Ваш счёт · '+s.heroes[s.hero].score;
   clock();
 }
 async function poll() {

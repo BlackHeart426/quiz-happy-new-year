@@ -70,12 +70,17 @@ document.querySelector('#timer-settings').addEventListener('submit', async event
   if (file) { content.focus({ preventScroll: true }); window.scrollTo(0, 0); }
 });
 let countdownTimeout;
+let questionDeadline = 0;
+let questionDuration = 0;
+let cardPhase = 'open';
+const gameStateKey = 'winter-quiz.game-session';
 const content = document.querySelector('#content');
 const played = new Set();
 let screen = 'cover';
 let row = 0;
 let col = 0;
 const animals = ['Лиса', 'Заяц', 'Медведь', 'Сова', 'Снегирь', 'Ёж'];
+if (network) animals.push('Белка', 'Волк', 'Олень', 'Енот', 'Пингвин', 'Красная панда', 'Кот', 'Собака', 'Белый медведь');
 const adjustments = animals.map(() => 0);
 const awards = new Map();
 const players = document.querySelector('#players');
@@ -99,29 +104,22 @@ function scoreStep(player, increase) {
 function createScoreStrip() {
   players.innerHTML = animals.map((_, i) => `<li>
     <div class="player-total">
-      <button type="button" class="award-face" data-action="award" data-tid="award-${i}" data-player="${i}" disabled>${portrait(i)}</button>
+      ${portrait(i)}
       <strong class="score-number" aria-live="polite"></strong>
     </div>
     <div class="score-steps">${scoreStep(i, true)}${scoreStep(i, false)}</div>
   </li>`).join('');
 }
 function refreshScores() {
-  const awarding = screen === 'card' && !content.querySelector('.answer').inert;
-  const points = awarding ? currentCard().points : 0;
-  const recipient = awarding ? awards.get(currentCard().id)?.player : undefined;
+  const connected = network ? network.state.heroes.filter(hero => hero.taken).length : animals.length;
+  players.hidden = screen !== 'board' || !connected;
+  if (network) players.style.setProperty('--connected-count', connected);
   animals.forEach((animal, i) => {
     const item = players.children[i];
-    const button = item.querySelector('.award-face');
-    button.disabled = !awarding;
-    button.title = awarding ? animal + ', начислить ' + points + ' очков' : animal;
-    button.setAttribute('aria-label', button.title);
-    const awarded = awarding && (network ? network.state.marked.includes(i) : i === recipient);
-    button.setAttribute('aria-pressed', String(awarded));
-    if (awarded && network) {
-      button.title = animal + ', отменить начисление';
-      button.setAttribute('aria-label', button.title);
+    if (network) {
+      item.hidden = !network.state.heroes[i].taken;
+      item.classList.toggle('connected', network.state.heroes[i].taken);
     }
-    if (network) item.classList.toggle('connected', network.state.heroes[i].taken);
     const number = item.querySelector('.score-number');
     const value = String(score(i));
     if (number.textContent !== value) {
@@ -138,11 +136,28 @@ function refreshScores() {
       ? 'У всех поровну · ' + highest
       : `Лучшая сумма очков · ${highest}<span class="winners">${winners.join('')}</span>`;
   }
-  if (awarding) {
-    const undo = content.querySelector('[data-action="undo-award"]');
-    undo.style.visibility = (network ? network.state.marked.length : recipient !== undefined) ? 'visible' : 'hidden';
-  }
 }
+
+// В локальной игре за вопрос можно наградить одного игрока или снять начисление.
+function awardPicker(card) {
+  const recipient = awards.get(card.id)?.player;
+  const options = animals.map((name, i) =>
+    `<option value="${i}"${i === recipient ? ' selected' : ''}>${name} · +${card.points}</option>`
+  ).join('');
+  return `<select class="plain" id="award-picker" data-tid="award-picker" aria-label="Кому начислить ${card.points} очков">
+    <option value="">${recipient === undefined ? 'Начислить +' + card.points : 'Отменить начисление'}</option>${options}
+  </select>`;
+}
+content.addEventListener('change', event => {
+  const picker = event.target;
+  if (picker.id !== 'award-picker') return;
+  const card = currentCard();
+  if (picker.value === '') awards.delete(card.id);
+  else awards.set(card.id, {player: Number(picker.value), points: card.points});
+  picker.options[0].textContent = picker.value === '' ? 'Начислить +' + card.points : 'Отменить начисление';
+  refreshScores();
+  saveGame();
+});
 
 function action(id, label, className = 'primary') {
   return '<button type="button" class="' + className + '" data-tid="' + id + '" data-action="' + id + '">' + label + '</button>';
@@ -152,15 +167,17 @@ function arrow(label) {
 }
 function cover(final) {
   const total = pack.rounds.reduce((sum, round) => round.topics.reduce((count, topic) => count + topic.cards.length, sum), 0);
-  const headline = final ? 'Игра<em>окончена</em>' : pack.title === 'Почта Деда Мороза' ? 'Почта<em>Деда Мороза</em>' : escapeHtml(pack.title);
+  const headline = final ? 'Игра<em>окончена</em>' : pack.title === 'Почта Деда Мороза' ? 'Новогодняя<em>почта</em>' : escapeHtml(pack.title);
+  if (network && !final) return `<section class="scene cover lobby"><h1>${headline}</h1>
+    <p class="intro lobby-count" aria-live="polite"></p>
+    ${action('start', arrow('Начать игру'))}</section>`;
   const message = final ? 'Время подвести итоги и поздравить друг друга. С Новым годом!' : network
     ? 'Выбирайте тему и цену вопроса. Отвечайте вслух или с телефона.'
     : 'Выбирайте тему и цену вопроса. Отвечайте вслух всей семьёй.';
   const count = final ? 'Сыграно вопросов: ' + played.size + ' из ' + total : pack.rounds.length + ' раунд' + (pack.rounds.length===1?'':pack.rounds.length<=4?'а':'ов') + ' &nbsp;·&nbsp; ' + total + ' вопросов';
   return `<section class="scene cover"><div class="cover-copy">
-    <p class="cover-kicker">${final ? 'Итоги игры' : 'Семейная викторина'}</p><h1>${headline}</h1><p class="intro">${message}</p>
+    ${final ? '<p class="cover-kicker">Итоги игры</p>' : ''}<h1>${headline}</h1><p class="intro">${message}</p>
     ${final ? action('restart', arrow('Сыграть ещё раз')) : action(network ? 'start' : 'board', arrow('Начать игру'))}
-    ${network && !final ? network.inviteButton() : ''}
     <p class="meta">${count}</p></div></section>`;
 }
 function board() {
@@ -179,18 +196,17 @@ function board() {
   const label = last ? 'Итоги игры' : 'Следующий раунд';
   const grid = `<div class="board-grid" style="--columns:${columns}">${rows}</div>`;
   return `<section class="scene board"><div class="board-head"><p class="plaque">Раунд ${roundIndex + 1} из ${pack.rounds.length}</p>
-    ${network ? network.inviteButton() : ''}
     <button type="button" class="results-icon" data-action="${next}" data-tid="${next}" aria-label="${label}" title="${label}"><span aria-hidden="true">${last ? '🏆' : '→'}</span></button>
     <h1 class="pack-text">${escapeHtml(round.title)}</h1></div>
     ${columns > 3 ? '<div class="board-scroll">' + grid + '</div>' : grid}</section>`;
 }
-function showAttachment(index) {
-  const item = currentCard().media[index];
-  const stage = content.querySelector('.media-stage');
+function showAttachment(index, questionMedia = false) {
+  const item = questionMedia ? currentCard().questionMedia[index] : currentCard().media[index];
+  const stage = content.querySelector(questionMedia ? '.question-media-stage' : '.media-stage');
   stage.querySelector('video,audio')?.pause();
   const source = assets.url(item.src);
   const label = escapeHtml(item.label);
-  for (const button of content.querySelectorAll('[data-action="attachment"]')) {
+  for (const button of content.querySelectorAll('.media-choices button')) {
     button.setAttribute('aria-pressed', String(Number(button.dataset.index) === index));
   }
   function showError() {
@@ -208,37 +224,44 @@ function showAttachment(index) {
   stage.innerHTML = markup[item.type];
   const player = stage.querySelector('img,audio,video');
   player.onerror = () => { if (stage.contains(player)) showError(); };
+  if (item.type !== 'image') {
+    player.addEventListener('play', () => quizSound.media(true));
+    player.addEventListener('pause', () => quizSound.media(false));
+    player.addEventListener('ended', () => quizSound.media(false));
+  }
+  quizSound.media(false);
   player.src = source;
-  if (item.type !== 'image') player.play().catch(error => {
+  if (!questionMedia && item.type !== 'image') player.play().catch(error => {
     if (player.isConnected && error.name === 'NotAllowedError') notify('Нажмите кнопку воспроизведения.');
   });
 }
-function question() {
+function taskPanel(card, showAnswer) {
+  const hasQuestionMedia = Boolean(card.questionMedia?.length);
+  const items = showAnswer ? card.media : card.questionMedia;
+  const attachment = showAnswer ? 'attachment' : 'question-attachment';
+  const choices = items?.length > 1 ? '<div class="media-choices">' + items.map((item, i) =>
+    `<button type="button" class="plain" data-action="${attachment}" data-index="${i}" data-tid="${attachment}-${i}">${escapeHtml(item.label)}</button>`
+  ).join('') + '</div>' : '';
+  const stage = items?.length
+    ? `<div class="media-wrap"><div class="media-stage${showAnswer ? '' : ' question-media-stage'}"></div>${choices}</div>` : '';
+  return questionPanel(card, {
+    hasQuestionMedia, media: stage, answer: showAnswer ? card.answer : null
+  }, escapeHtml);
+}
+function question(phase) {
   const topic = pack.rounds[roundIndex].topics[row];
   const card = topic.cards[col];
-  const hasMedia = card.media.length > 0 || card.hasMedia;
-  const choices = card.media.length > 1 ? '<div class="media-choices">' + card.media.map((item, i) =>
-    `<button type="button" class="plain" data-action="attachment" data-index="${i}" data-tid="attachment-${i}">${escapeHtml(item.label)}</button>`
-  ).join('') + '</div>' : '';
-  const prompt = `<div class="question-copy">${card.title ? '<h1>' + escapeHtml(card.title) + '</h1>' : ''}
-    <p class="prompt"><span>${escapeHtml(card.prompt)}</span><span class="countdown-end" role="status"></span></p></div>`;
-  const reveal = `<div class="reveal-place">${action('reveal', 'Показать ответ')}</div>`;
-  const mediaStage = hasMedia ? '<div class="media-stage"></div>' : '';
+  const panel = taskPanel(card, phase === 'review');
+  const controls = phase === 'open' ? action('reveal', 'Показать ответ') : network ? '' : awardPicker(card);
   return `<section class="scene question"><div class="card-head">${action('board','← К табло','plain')}<span class="plaque">Вопрос за ${card.points}</span><span class="category">${escapeHtml(topic.title)}</span></div>
-    <div class="countdown">
+    <div class="countdown">${phase === 'open' ? `
       <span class="countdown-track" aria-hidden="true"><i><quiz-sparkler class="ember"></quiz-sparkler></i></span>
       <span class="countdown-time" role="timer" aria-label="Время на ответ"></span>
+      <span class="countdown-end" role="status"></span>` : ''}
     </div>
-    <div class="card-content">${hasMedia ? '' : prompt}
-      <div class="answer-slot">
-        ${hasMedia ? `<div class="media-question">${prompt}${reveal}</div>` : reveal}
-        <div class="answer${hasMedia ? ' answer-with-media' : ''}" inert>
-          <div class="answer-text"><span class="answer-label">Ответ</span><h2 tabindex="-1">${escapeHtml(card.answer)}</h2>${choices}
-            <div class="award-hint">${hasMedia ? '' : `<span>Нажмите на портрет · +${card.points}</span>`}
-              ${action('undo-award', 'Отменить начисление', 'undo-award')}</div></div>
-          ${mediaStage}
-        </div>
-      </div>
+    <div class="card-content">
+      ${panel}
+      <div class="question-actions">${controls}</div>
     </div></section>`;
 }
 function startCountdown(duration, remainingMs = duration * 1000) {
@@ -256,10 +279,35 @@ function startCountdown(duration, remainingMs = duration * 1000) {
     if (seconds > 0) {
       countdownTimeout = setTimeout(tick, remaining - (seconds - 1) * 1000);
     } else {
+      quizSound.finishTimer();
       content.querySelector('.countdown-end').textContent = 'Время вышло';
     }
   }
+  quizSound.startTimer();
   tick();
+}
+function saveGame() {
+  if (network) return;
+  try {
+    sessionStorage.setItem(gameStateKey, JSON.stringify({pack, roundIndex, row, col, screen, played: [...played], awards: [...awards], adjustments, questionDeadline, questionDuration, cardPhase}));
+  } catch { /* Игра продолжится без восстановления после обновления. */ }
+}
+function restoreGame() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(gameStateKey));
+    if (!saved || !saved.pack?.rounds?.[saved.roundIndex]?.topics || !['cover','board','card','finish'].includes(saved.screen)) return;
+    if (saved.screen === 'card' && !saved.pack.rounds[saved.roundIndex].topics[saved.row]?.cards[saved.col]) return;
+    pack = saved.pack;
+    ({roundIndex, row, col, screen, questionDeadline, questionDuration} = saved);
+    cardPhase = saved.cardPhase === 'review' || saved.revealed ? 'review' : 'open';
+    for (const id of saved.played) played.add(id);
+    for (const [id, award] of saved.awards) awards.set(id, award);
+    saved.adjustments.forEach((value, i) => { if (i < adjustments.length) adjustments[i] = value; });
+    if (screen === 'card' && cardPhase === 'open' && !questionDeadline) {
+      questionDeadline = Date.now() + (questionDuration || questionSeconds) * 1000;
+      saveGame();
+    }
+  } catch { /* Повреждённое сохранение не мешает начать новую игру. */ }
 }
 function restart() {
   played.clear();
@@ -267,20 +315,27 @@ function restart() {
   adjustments.fill(0);
   roundIndex = row = col = 0;
   screen = 'board';
+  cardPhase = 'open';
+  saveGame();
 }
 function render() {
   clearTimeout(countdownTimeout);
+  quizSound.stopTimer();
   for (const player of content.querySelectorAll('video,audio')) player.pause();
+  quizSound.media(false);
   const background = pack.rounds[roundIndex].background;
   if (background && (screen === 'board' || screen === 'card')) {
     const url = assets.url(background);
-    document.body.style.setProperty('--frame-art', url ? `url("${url}"), url("media/festive-garland.jpg")` : 'url("media/festive-garland.jpg")');
+    document.body.style.setProperty('--frame-art', url ? `url("${url}"), url("media/festive-frame-lush.png")` : 'url("media/festive-frame-lush.png")');
   } else document.body.style.removeProperty('--frame-art');
   if (screen === 'board') content.innerHTML = board();
   else if (screen === 'card') {
-    content.innerHTML = question();
+    const phase = network ? network.state.phase : cardPhase;
+    content.innerHTML = question(phase);
+    content.scrollTop = 0;
+    if (content.querySelector('.media-stage')) showAttachment(0, phase === 'open');
     if (network) network.renderQuestion();
-    else startCountdown(questionSeconds);
+    else if (phase === 'open') startCountdown(questionDuration || questionSeconds, Math.max(0, questionDeadline - Date.now()));
   }
   else content.innerHTML = cover(screen === 'finish');
   refreshScores();
@@ -317,24 +372,22 @@ document.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const next = button.dataset.action;
-  if (network && !['snow','fullscreen','attachment'].includes(next)) {
+  if (network && !['snow','fullscreen','attachment','question-attachment','music','sound'].includes(next)) {
     await network.click(next, button);
     return;
   }
   if (next === 'score-up' || next === 'score-down') {
     adjustments[Number(button.dataset.player)] += next === 'score-up' ? 100 : -100;
     refreshScores();
+    saveGame();
     return;
   }
-  if (next === 'award' || next === 'undo-award') {
-    const key = currentCard().id;
-    if (next === 'award') awards.set(key, { player: Number(button.dataset.player), points: currentCard().points });
-    else {
-      const previous = awards.get(key);
-      awards.delete(key);
-      if (previous) players.children[previous.player].querySelector('.award-face').focus({ preventScroll: true });
-    }
-    refreshScores();
+  if (next === 'sound') {
+    quizSound.toggleSound();
+    return;
+  }
+  if (next === 'music') {
+    await quizSound.toggle();
     return;
   }
   if (next === 'snow') {
@@ -352,18 +405,21 @@ document.addEventListener('click', async (event) => {
     row = Number(button.dataset.row);
     col = Number(button.dataset.col);
     screen = 'card';
+    cardPhase = 'open';
+    questionDuration = questionSeconds;
+    questionDeadline = Date.now() + questionDuration * 1000;
   } else if (next === 'reveal') {
-    clearTimeout(countdownTimeout);
     played.add(currentCard().id);
-    content.querySelector('.countdown-end').textContent = '';
-    const answer = content.querySelector('.answer');
-    answer.inert = false;
-    refreshScores();
-    answer.querySelector('h2').focus({ preventScroll: true });
-    if (currentCard().media.length) showAttachment(0);
+    cardPhase = 'review';
+    saveGame();
+    render();
+    content.querySelector('.answer h2').focus({ preventScroll: true });
     return;
   } else if (next === 'attachment') {
     showAttachment(Number(button.dataset.index));
+    return;
+  } else if (next === 'question-attachment') {
+    showAttachment(Number(button.dataset.index), true);
     return;
   } else if (next === 'next-round') {
     roundIndex++;
@@ -371,6 +427,7 @@ document.addEventListener('click', async (event) => {
   } else if (next === 'restart') restart();
   else screen = next;
   render();
+  saveGame();
   content.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 });
@@ -383,4 +440,4 @@ document.addEventListener('fullscreenchange', () => {
 });
 createScoreStrip();
 if (network) network.connect();
-else render();
+else { restoreGame(); render(); }

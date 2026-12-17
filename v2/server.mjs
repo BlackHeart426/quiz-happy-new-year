@@ -15,15 +15,14 @@ let pack = packFile ? globalThis.parseQuizPack(await readFile(packFile, 'utf8'))
 const packDir = await realpath(packFile ? path.dirname(packFile) : root);
 let packId = randomUUID();
 let imported = false;
+let uploadedFiles = new Map();
 let started = false;
 // Оболочка и рендеринг общие с V1. Набор с ответами остаётся на сервере.
-const hostPage = (await readFile(path.join(root,'index.html'),'utf8'))
-  .replace('<script src="quiz-demo.js" defer></script>', '<link rel="stylesheet" href="/host.css"><script src="/host.js" defer></script>');
 const port = Number(process.env.QUIZ_PORT || 4179);
 const password = process.env.QUIZ_HOST_PASSWORD;
 const digest = value => createHash('sha256').update(value).digest();
 const hostKey = password && digest('Basic ' + Buffer.from('host:' + password).toString('base64'));
-const heroes = ['Лиса', 'Заяц', 'Медведь', 'Сова', 'Снегирь', 'Ёж'];
+const heroes = ['Лиса', 'Заяц', 'Медведь', 'Сова', 'Снегирь', 'Ёж', 'Белка', 'Волк', 'Олень', 'Енот', 'Пингвин', 'Красная панда', 'Кот', 'Собака', 'Белый медведь'];
 const clients = new Map();
 const used = new Set();
 const scores = heroes.map(() => 0);
@@ -38,23 +37,28 @@ const invites = [...new Set(ipList)].map(ip => 'http://' + ip + ':' + port + '/p
 const localHosts = ['localhost','127.0.0.1'].map(host => host + ':' + port);
 const demoMediaFiles = new Set(globalThis.demoPack.rounds.flatMap(r =>
   r.topics.flatMap(t => t.cards.flatMap(c => c.media.map(m => '/' + m.src)))));
+const builtinMedia = new Set([...demoMediaFiles, '/demo-media/post.jpg', '/demo-media/song.wav', '/demo-media/soundtrack.wav', '/demo-media/clock.mp4', '/demo-media/predict-question.mp4', '/demo-media/predict-answer.mp4', '/demo-media/silent-question.mp4', '/demo-media/silent-answer.mp4']);
 const files = new Map([
   ['/play','v2/game.html'], ['/game.js','v2/game.js'], ['/game.css','v2/game.css'],
-  ['/host.js','v2/host.js'], ['/host.css','v2/host.css'], ['/quiz.js','quiz.js'], ['/sparkler.js','sparkler.js'],
+  ['/attachments/music.mp3','attachments/music.mp3'], ['/attachments/sparkler.mp3','attachments/sparkler.mp3'], ['/attachments/sparkler-soft.mp3','attachments/sparkler-soft.mp3'],
+  ['/attachments/clock.mp3','attachments/clock.mp3'], ['/quiz-sound.js','quiz-sound.js'], ['/host.js','v2/host.js'], ['/host.css','v2/host.css'], ['/quiz.js','quiz.js'], ['/sparkler.js','sparkler.js'],
+  ['/media/timer-end.wav','media/timer-end.wav'],
   ['/quiz-pack.js','quiz-pack.js'], ['/quiz-example.json','quiz-example.json'],
   ['/media/family-art.jpg','media/family-art.jpg'], ['/media/snowy-sprig.png','media/snowy-sprig.png'],
   ['/media/headphones-art.jpg','media/headphones-art.jpg'],
-  ['/quiz.css','quiz.css'], ['/media/festive-garland.jpg','media/festive-garland.jpg'], ['/media/winter-players.jpg','media/winter-players.jpg']
+  ['/media/festive-frame-lush.png','media/festive-frame-lush.png'],
+  ['/media/winter-players-extra.png','media/winter-players-extra.png'], ['/quiz.css','quiz.css'], ['/media/festive-garland.jpg','media/festive-garland.jpg'], ['/media/winter-players.jpg','media/winter-players.jpg']
 ]);
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.wav':'audio/wav','.mp3':'audio/mpeg','.mp4':'video/mp4','.webm':'video/webm','.ogg':'audio/ogg'};
 function check(ok, status, message) { if (!ok) throw Object.assign(new Error(message), {status}); }
-function expire() {
-  if (phase === 'open' && Date.now() >= current.deadline) { phase = 'review'; revision++; }
-}
 function state(host, hero, origin) {
-  expire();
-  const question = current && { turn:current.turn, prompt:current.card.prompt, title:current.card.title, points:current.card.points,
-    duration, deadline:current.deadline, category:current.category };
+  const question = current && { turn:current.turn, points:current.card.points, category:current.category };
+  if (current) {
+    Object.assign(question, {
+      prompt:current.card.prompt, title:current.card.title, duration, deadline:current.deadline,
+      media:(current.card.questionMedia || []).map(({type,label},i)=>({type,label,url:'/question-attachment/'+current.turn+'/'+i}))
+    });
+  }
   const result = { phase, revision, now:Date.now(), title:pack.title, round:pack.rounds[round].title, question,
     heroes:heroes.map((name,i) => ({name, taken:[...clients.values()].includes(i), score:scores[i]})), hero };
   if (host) {
@@ -65,25 +69,27 @@ function state(host, hero, origin) {
       }))});
     if (current) {
       question.id=current.card.id;
-      question.hasMedia=current.card.media.length>0;
       question.received=Object.keys(current.answers).length;
     }
     if (phase === 'review') {
       result.answers = current.answers;
       result.correct = current.card.answer;
       result.marked = [...current.marked];
-      result.media = current.card.media.map(({type,label,src},i)=>({type,label,url:imported ? src : '/attachment/'+current.turn+'/'+i}));
+      result.media = current.card.media.map(({type,label},i)=>({type,label,url:'/attachment/'+current.turn+'/'+i}));
     }
   } else if (hero != null && current) {
     result.ownAnswer = current.answers[hero] || '';
-    if (phase === 'review') result.correct = current.card.answer;
+    if (phase === 'review') {
+      result.correct = current.card.answer;
+      result.media = current.card.media.map(({type,label},i)=>({type,label,url:'/revealed-attachment/'+current.turn+'/'+i}));
+    }
   }
   return result;
 }
 async function body(req, admin) {
   let raw = '';
   req.setEncoding('utf8');
-  for await (const chunk of req) { raw += chunk; check(raw.length <= (admin ? 2097152 : 16384),413,'Слишком большой запрос.'); }
+  for await (const chunk of req) { raw += chunk; check(raw.length <= (admin ? 70*1024*1024 : 16384),413,'Слишком большой запрос.'); }
   try { const data = JSON.parse(raw); if (data && typeof data === 'object') return data; } catch {}
   check(false,400,'Некорректные данные.');
 }
@@ -95,9 +101,19 @@ function hostAction(data) {
       started=true; break;
     case 'load':
       check(phase==='board' || phase==='finish',409,'Сначала вернитесь к табло.');
-      try { pack=globalThis.parseQuizPack(data.source); }
+      let nextPack;
+      try { nextPack=globalThis.parseQuizPack(data.source); }
       catch { check(false,400,'Проверьте набор вопросов.'); }
-      packId=randomUUID(); imported=true; started=true;
+      const mediaPaths=new Set(nextPack.rounds.flatMap(r=>r.topics.flatMap(t=>t.cards.flatMap(c=>[...c.questionMedia,...c.media].map(m=>m.src)))));
+      const nextFiles=new Map();
+      for (const name of mediaPaths) {
+        const encoded=data.files?.[name];
+        check(typeof encoded==='string' && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded),400,'Не найден медиафайл набора.');
+        check(/^(audio|video|image)\//.test(types[path.extname(name).toLowerCase()] || ''),400,'Недопустимый тип медиафайла.');
+        nextFiles.set(name,Buffer.from(encoded,'base64'));
+      }
+      pack=nextPack; uploadedFiles=nextFiles;
+      packId=randomUUID(); imported=true;
       round=0; current=null; phase='board'; scores.fill(0); used.clear(); break;
     case 'adjust':
       check(Number.isInteger(data.hero) && data.hero>=0 && data.hero<heroes.length && [100,-100].includes(data.delta),400,'Неверная поправка счёта.');
@@ -110,7 +126,9 @@ function hostAction(data) {
       check(Number.isInteger(data.seconds) && data.seconds >= 1 && data.seconds <= 600,400,'Укажите от 1 до 600 секунд.');
       duration = data.seconds;
       current = {card, category:topic.title, turn:randomUUID(), deadline:Date.now()+duration*1000, answers:{}, marked:new Set()};
-      started=true; used.add(card.id); phase='open'; break;
+      started=true;
+      used.add(card.id);
+      phase='open'; break;
     }
     case 'lock':
       check(current && data.turn===current.turn && ['open','review'].includes(phase),409,'Вопрос уже сменился.');
@@ -167,7 +185,6 @@ const server = http.createServer(async(req,res)=>{
       if (req.method==='POST') {
         check(req.headers.origin===origin && req.headers['content-type']?.startsWith('application/json'),403,'Недопустимый источник запроса.');
         const data=await body(req,admin);
-        expire();
         if (admin) hostAction(data);
         else if (data.action==='join') {
           check(Number.isInteger(data.hero) && data.hero>=0 && data.hero<heroes.length,400,'Выберите героя.');
@@ -191,26 +208,44 @@ const server = http.createServer(async(req,res)=>{
       res.end(JSON.stringify(state(admin,admin ? null : clients.get(token) ?? null,origin)));return;
     }
     check(req.method==='GET',405,'Метод недоступен.');
+    if (route==='/quiz-example.json') check(host,403,'Файл доступен ведущему.');
     if (route==='/') {res.writeHead(302,{Location:host?'/host':'/play'});res.end();return;}
     if (route==='/host') {
       check(host,403,'Откройте страницу ведущего на компьютере с игрой.');
+      const hostPage = (await readFile(path.join(root,'index.html'),'utf8'))
+        .replace('<script src="quiz-demo.js" defer></script>', '<link rel="stylesheet" href="/host.css"><script src="/host.js" defer></script>');
+      res.setHeader('Cache-Control','no-store');
       res.setHeader('Content-Type',types['.html']);
       res.end(hostPage);return;
     }
     let filename;
+    if (route.startsWith('/builtin-asset/')) {
+      const asset='/' + route.slice('/builtin-asset/'.length);
+      check(host && builtinMedia.has(asset),403,'Файл недоступен.');
+      filename=path.join(root,asset.slice(1));
+    } else
+    if (route.startsWith('/question-attachment/') || route.startsWith('/revealed-attachment/') || route.startsWith('/attachment/')) {
+      const [,kind,turn,index]=route.split('/');
+      const questionAttachment=kind==='question-attachment';
+      check(current && current.turn===turn && /^\d+$/.test(index) && (questionAttachment || phase==='review') && (kind!=='attachment' || host),403,'Вложение недоступно.');
+      const item=(questionAttachment ? (current.card.questionMedia || []) : current.card.media)[Number(index)];
+      check(item,404,'Вложение не найдено.');
+      const mime=types[path.extname(item.src).toLowerCase()];
+      check(/^(audio|video|image)\//.test(mime || ''),404,'Недоступный медиафайл.');
+      if (imported) {
+        const data=uploadedFiles.get(item.src); check(data,404,'Вложение не найдено.');
+        res.setHeader('Content-Type',mime); res.setHeader('Content-Length',data.length); res.end(data); return;
+      }
+      filename=await realpath(path.join(packDir,item.src));
+      check(filename.startsWith(packDir+path.sep),404,'Недоступный медиафайл.');
+    } else
     if (host && imported && demoMediaFiles.has(route)) {
       filename=path.join(root,route.slice(1));
-    } else if (route.startsWith('/attachment/')) {
-      const [, ,turn,index]=route.split('/');
-      check(host && !imported && phase==='review' && current.turn===turn && /^\d+$/.test(index),403,'Вложение недоступно.');
-      const item=current.card.media[Number(index)];
-      check(item,404,'Вложение не найдено.');
-      filename=await realpath(path.join(packDir,item.src));
-      check(filename.startsWith(packDir+path.sep) && /^(audio|video|image)\//.test(types[path.extname(filename).toLowerCase()] || ''),404,'Недоступный медиафайл.');
     } else {
       check(files.has(route),404,'Страница не найдена.'); filename=path.join(root,files.get(route));
     }
     const size=(await stat(filename)).size;
+    if (/\.(?:js|css|html)$/.test(filename)) res.setHeader('Cache-Control','no-store');
     res.setHeader('Content-Type',types[path.extname(filename).toLowerCase()]);
     res.setHeader('Content-Length',size);
     await pipeline(createReadStream(filename),res);

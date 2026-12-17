@@ -7,13 +7,6 @@ globalThis.quizHost = (() => {
   let remainingUntil;
   let localPackId;
 
-  function inviteButton() {
-    return `<button class="plain invite" type="button" data-action="invite" data-tid="invite" aria-haspopup="dialog" aria-label="Пригласить участников">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
-        <rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>
-      </svg>Пригласить<span class="joined"></span></button>`;
-  }
-
   function connect() {
     invitation = document.createElement('dialog');
     invitation.className = 'invitation';
@@ -21,21 +14,21 @@ globalThis.quizHost = (() => {
     invitation.innerHTML = `<form method="dialog"><button class="plain" aria-label="Закрыть" data-tid="close-invite">×</button></form>
       <h2 id="invitation-title">Пригласить участников</h2>
       <p id="invite-help"></p><div id="links"></div>
-      <div class="roster"></div><p id="roster-count" aria-live="polite"></p>`;
+      <p id="roster-count" aria-live="polite"></p>`;
     notice = document.createElement('p');
     notice.className = 'host-notice';
     notice.setAttribute('role','status');
     document.body.append(invitation,notice);
+    document.querySelector('[data-tid="settings-invite"]').hidden = false;
     poll();
   }
 
   function updateInvitation() {
     const count = state.heroes.filter(h=>h.taken).length;
-    const joined = content.querySelector('.joined');
-    if (joined) joined.textContent = count + ' / 6';
-    invitation.querySelector('#roster-count').textContent = 'Выбрали героя: ' + count + ' из 6';
-    invitation.querySelector('.roster').innerHTML = state.heroes.map((h,i)=>
-      `<span class="${h.taken ? 'connected' : ''}" title="${h.name}">${portrait(i)}</span>`).join('');
+    const status = 'Выбрали героя: ' + count + ' из ' + state.heroes.length;
+    const lobby = content.querySelector('.lobby-count');
+    if (lobby) lobby.textContent = count ? 'Подключились · ' + count + ' из ' + state.heroes.length : 'Ожидаем участников';
+    invitation.querySelector('#roster-count').textContent = status;
     const links = invitation.querySelector('#links');
     if (links.childElementCount) return;
     const publicLink = state.invites[0]?.startsWith('https://');
@@ -58,10 +51,7 @@ globalThis.quizHost = (() => {
       startCountdown(q.duration,Math.max(0,remainingUntil-performance.now()));
       return;
     }
-    content.querySelector('.answer').inert = false;
-    if (q.deadline<=state.now && !q.hasMedia) content.querySelector('.countdown-end').textContent = 'Время вышло';
-    if (state.media.length) showAttachment(0);
-    content.querySelector('.award-hint').insertAdjacentHTML('beforebegin',
+    content.querySelector('.question-actions').insertAdjacentHTML('beforeend',
       '<button type="button" class="primary show-answers" data-tid="show-answers" data-action="show-answers" aria-haspopup="dialog" hidden>Показать ответы игроков</button>');
   }
 
@@ -97,16 +87,15 @@ globalThis.quizHost = (() => {
         card.className = 'review-card' + (answer ? '' : ' unanswered');
         card.innerHTML = `<header>${portrait(i)}<h3>${hero.name}</h3><strong></strong></header>
           <p>${escapeHtml(answer || 'Без ответа')}</p>
-          ${answer ? `<button class="plain" data-tid="mark" data-action="mark" data-hero="${i}"></button>` : ''}`;
+          <button class="plain" data-tid="${answer ? 'mark' : 'oral-' + i}" data-action="mark" data-hero="${i}"></button>`;
         answers.append(card);
       }
       card.querySelector('strong').textContent = hero.score + ' очк.';
       const button = card.querySelector('button');
-      if (button) {
-        const marked = state.marked.includes(i);
-        button.setAttribute('aria-pressed',String(marked));
-        button.textContent = marked ? '✓ Засчитано · Отменить' : 'Засчитать +' + state.question.points;
-      }
+      const marked = state.marked.includes(i);
+      const label = state.answers[i] ? 'Засчитать +' : 'Засчитать устно +';
+      button.setAttribute('aria-pressed',String(marked));
+      button.textContent = marked ? '✓ Засчитано · Отменить' : label + state.question.points;
     });
   }
 
@@ -137,8 +126,9 @@ globalThis.quizHost = (() => {
         row=topics.findIndex(topic=>topic.cards.some(c=>c.id===s.question.id));
         col=topics[row].cards.findIndex(c=>c.id===s.question.id);
         const media=(s.media || []).map(({type,label,url})=>({type,label,src:url}));
-        Object.assign(currentCard(),s.question,{answer:s.correct || '',media});
-        remainingUntil=performance.now()+s.question.deadline-s.now;
+        const questionMedia=(s.question.media || []).map(({type,label,url})=>({type,label,src:url}));
+        Object.assign(currentCard(),s.question,{answer:s.correct || '',media,questionMedia});
+        if (s.phase==='open') remainingUntil=performance.now()+s.question.deadline-s.now;
       }
       render();
       content.focus({preventScroll:true});
@@ -215,8 +205,8 @@ globalThis.quizHost = (() => {
         data={action:'open',id:card.id,seconds:questionSeconds};
         break;
       }
-      case 'mark': case 'award': case 'undo-award': {
-        const hero=id==='undo-award' ? state.marked.at(-1) : Number(button.dataset.hero ?? button.dataset.player);
+      case 'mark': {
+        const hero=Number(button.dataset.hero);
         data={action:'mark',hero,correct:!state.marked.includes(hero)};
         break;
       }
@@ -234,6 +224,23 @@ globalThis.quizHost = (() => {
     }
   }
 
-  return {connect,click,inviteButton,renderQuestion,get state(){return state;},
-    load:(source,files)=>send({action:'load',source},Array.from(files))};
+  return {connect,click,renderQuestion,get state(){return state;},
+    load:async(source,files)=>{
+      const packData=parseQuizPack(source);
+      const paths=new Set(packData.rounds.flatMap(r=>r.topics.flatMap(t=>t.cards.flatMap(c=>[...c.questionMedia,...c.media].map(m=>m.src)))));
+      const uploaded={};
+      for (const file of files) {
+        const name=file.webkitRelativePath.split('/').slice(1).join('/');
+        if (!paths.has(name)) continue;
+        const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result.split(',')[1]); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(file);});
+        uploaded[name]=encoded;
+      }
+      for (const name of paths) if (!uploaded[name]) {
+        const response=await fetch('/builtin-asset/'+name.split('/').map(encodeURIComponent).join('/'));
+        if (!response.ok) throw new Error('Не найден медиафайл «'+name+'». Выберите папку пака.');
+        const blob=await response.blob();
+        uploaded[name]=await new Promise((resolve,reject)=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result.split(',')[1]); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(blob);});
+      }
+      await send({action:'load',source,files:uploaded},Array.from(files));
+    }};
 })();

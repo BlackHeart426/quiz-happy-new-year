@@ -11,7 +11,7 @@
 }
 * { box-sizing: border-box }
 body {
-  --frame-art: url("media/festive-garland.jpg");
+  --frame-art: url("media/festive-frame-lush.png");
   margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column;
   background: var(--night); isolation: isolate;
 }
@@ -20,6 +20,9 @@ body::before, body::after {
   background-image: var(--frame-art); background-position: center; background-size: cover; background-repeat: no-repeat;
 }
 body::before { content: "" }
+@media (min-aspect-ratio: 1/1) {
+  :fullscreen body::before { background-size: contain }
+}
 button { font: inherit; color: inherit; cursor: pointer }
 #snowfall {
   position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
@@ -45,14 +48,6 @@ footer {
   width: fit-content; max-width: 96%; display: flex; align-items: center; gap: 12px;
   padding: 6px 0; margin-bottom: max(3vh, env(safe-area-inset-bottom));
 }
-footer::before, footer::after {
-  content: ""; position: absolute; bottom: 0; z-index: -1; pointer-events: none;
-  width: clamp(42px, 5vw, 78px); aspect-ratio: 2172 / 500;
-  filter: sepia(.2) brightness(.8);
-  background: url("media/snowy-sprig.png") center / contain no-repeat;
-}
-footer::before { left: 0; transform: translateX(-85%) rotate(8deg) }
-footer::after { right: 0; transform: translateX(85%) scaleX(-1) rotate(6deg) }
 footer button { display: grid; place-items: center; padding: 0; border: 0; background: transparent; border-radius: 6px }
 footer button:hover, footer button:focus-visible { background: #ffffff18; color: var(--gold) }
 #players { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px; margin: 0; padding: 0; list-style: none }
@@ -68,9 +63,22 @@ footer button:hover, footer button:focus-visible { background: #ffffff18; color:
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 .score-steps [data-action="score-down"]::before { transform: rotate(180deg) }
+#players[hidden] { display: none }
+#players[hidden] + .scene-controls { display: flex; gap: 8px; padding: 0; border: 0 }
 .scene-controls { padding-left: 10px; border-left: 1px solid #c497565c }
 .scene-controls button { width: 32px; height: 30px; font-size: 21px }
 .scene-controls button[aria-pressed="true"] { color: var(--gold); background: #514126 }
+.music-control { position: relative }
+.volume-panel {
+  position: absolute; z-index: 4; right: 0; bottom: 100%; width: 192px; padding: 12px;
+  color: var(--cream); background: #0c2135; border: 1px solid #a78a58; border-radius: 10px;
+  box-shadow: 0 8px 24px #0008; visibility: hidden; opacity: 0;
+}
+.music-control:is(:hover, :focus-within, .volume-open) .volume-panel { visibility: visible; opacity: 1 }
+.volume-panel label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; white-space: nowrap }
+.volume-panel output { color: var(--gold); font-variant-numeric: tabular-nums }
+.volume-panel input { display: block; width: 100%; margin: 10px 0 0; accent-color: var(--gold); cursor: pointer }
+
 #settings {
   width: min(320px, calc(100% - 32px)); padding: 22px; border: 1px solid #a78a58;
   border-radius: 14px; background: #0c2135; color: var(--cream); box-shadow: 0 8px 32px #0007;
@@ -90,11 +98,6 @@ footer button:hover, footer button:focus-visible { background: #ffffff18; color:
 .prompt > :first-child, .answer h2 { white-space: pre-line }
 .media-choices { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center }
 .media-choices [aria-pressed=true] { border-color: var(--gold) }
-.award-face, .award-face:focus-visible { border-radius: 50% }
-.award-face:disabled { pointer-events: none }
-.award-face:enabled:hover, .award-face[aria-pressed="true"] { outline: 3px solid var(--gold); outline-offset: 2px }
-.award-face[aria-pressed="true"] { position: relative }
-.award-face[aria-pressed="true"]::after { content: "✓"; position: absolute; right: -4px; bottom: 0; border-radius: 50%; background: var(--gold); color: var(--night); font-size: 12px; width: 16px; height: 16px }
 h1, h2, p, figure { margin: 0 }
 h1, h2 { line-height: 1.06; text-wrap: balance }
 .scene { margin: auto; }
@@ -126,7 +129,7 @@ h1, h2 { line-height: 1.06; text-wrap: balance }
 }
 .plaque::before, .plaque::after { content: "❄"; position: absolute; top: 50%; transform: translateY(-50%); color: var(--gold); font-size: 1.55em; }
 .plaque::before { right: calc(100% + 9px) } .plaque::after { left: calc(100% + 9px) }
-.board h1, .question h1 { font-size: clamp(28px,3.7vw,61px); letter-spacing: -.035em; font-weight: 800 }
+.board h1 { font-size: clamp(28px,3.7vw,61px); letter-spacing: -.035em; font-weight: 800 }
 .board h1 { margin: 12px 0 15px }
 .board-grid { display: grid; grid-template-columns: 1.22fr repeat(var(--columns,3),minmax(0,1fr)); gap: clamp(6px,.8vw,13px) }
 .topic { grid-column: 1 }
@@ -164,7 +167,7 @@ h1, h2 { line-height: 1.06; text-wrap: balance }
 .results-icon:hover { border-color: var(--gold) }
 .card-head {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-  column-gap: clamp(36px, 3.5vw, 54px); max-width: 660px; margin-inline: auto;
+  column-gap: clamp(36px, 3.5vw, 54px); width: min(100%, 760px); min-height: 46px; margin-inline: auto;
 }
 .card-head .plain { justify-self: end; white-space: nowrap }
 .category { justify-self: start; color: var(--gold); font-weight: 700 }
@@ -219,17 +222,7 @@ h1, h2 { line-height: 1.06; text-wrap: balance }
   font-size: clamp(18px, 2vw, 23px); line-height: 1.1; letter-spacing: .07em;
   text-transform: uppercase; white-space: nowrap; transform: rotate(-2deg);
 }
-.question-copy { display: flow-root }
-.prompt .countdown-end:not(:empty) {
-  z-index: 1; pointer-events: none;
-  padding: .15em .42em .19em; border-width: .1em;
-  font: 700 min(1.2em, 5.8cqi)/1 var(--heading-serif);
-  letter-spacing: .035em; box-shadow: 0 .09em .2em #0006;
-}
-.prompt:has(.countdown-end:not(:empty)) > :first-child { opacity: .33 }
-.reveal-place { display: grid; justify-items: center; min-height: calc(1.5em + 24px) }
-.reveal-place button { line-height: 1.5 }
-.question:has(.countdown-end:not(:empty)) .countdown,
+.countdown:has(.countdown-end:not(:empty)) .countdown-track,
 .question:has(.answer:not([inert])) .countdown { visibility: hidden }
 @media (prefers-reduced-motion: no-preference) {
   .countdown-track i { animation: burn-wire var(--burn-duration) linear forwards }
@@ -240,23 +233,60 @@ h1, h2 { line-height: 1.06; text-wrap: balance }
     to { opacity: 1; transform: scale(1) rotate(-2deg) }
   }
 }
-.card-content { padding-block: clamp(18px,3vh,38px); max-width: 920px; margin: auto }
-.card-content h1 { color: var(--cream); font-family: var(--heading-serif); font-weight: 700; font-size: clamp(30px, 3vw, 48px) }
-.prompt { margin: 15px auto 22px; max-width: 42ch; font-size: clamp(20px,2vw,32px); line-height: 1.4; text-wrap: balance; font-weight: 500 }
-.prompt { position: relative; min-height: 2.7em; display: grid; align-items: center; container-type: inline-size }
-.media-question { width: 100% }
-/* Оба состояния занимают одну ячейку, чтобы раскрытие не сдвигало вопрос. */
-.answer-slot { display: grid; justify-items: center; align-items: start }
-.answer-slot > * { grid-area: 1 / 1 }
-.media-question, .answer-with-media { align-self: center }
-.answer[inert], .answer-slot:has(.answer:not([inert])) > :is(.reveal-place, .media-question) { visibility: hidden }
-.answer-label { font-size: 13px; text-transform: uppercase; letter-spacing: .13em; color: var(--gold); font-weight: 750 }
-.answer h2 { color: var(--gold); font-size: clamp(28px,3vw,48px); margin: 5px 0 14px; outline: none }
-.answer-with-media { width: min(100%, 920px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: clamp(12px, 3vw, 40px) }
-.answer-with-media h2 { overflow-wrap: anywhere }
-.media-stage {
-  --stage-height: clamp(150px, 26vh, 300px); height: var(--stage-height); min-width: 0;
-  display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); align-items: center;
+/* Заголовок и действия занимают свои строки. Вся оставшаяся высота — под окно. */
+.card-content {
+  width: min(100%, 880px); margin-inline: auto; overflow-wrap: anywhere;
+  display: grid; grid-template: auto minmax(166px, 1fr) auto / minmax(0, 1fr);
+}
+.question-intro {
+  font: 600 clamp(18px, min(1.65vw, 2.9vh), 26px)/1.2 "Avenir Next", "Segoe UI", Arial, sans-serif;
+  height: calc(2lh + 6px); overflow: auto; display: grid; align-content: safe center; margin-bottom: clamp(10px,1.5vh,18px);
+}
+.question-window:has(> .question-note) { grid-template-rows: fit-content(35%) minmax(0, 1fr); gap: 6px }
+.question-note { padding: 3px 8px; overflow: auto; color: var(--gold); text-wrap: balance; font-size: clamp(15px,1.3vw,21px) }
+.question-heading { font: inherit; margin: 0; white-space: pre-line; text-wrap: balance }
+.question-window {
+  position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0; padding: 11px;
+  background: radial-gradient(ellipse at top, #173653, #091f39 75%);
+  border: 1px solid #caab6e; border-radius: 20px;
+  box-shadow: inset 0 0 0 4px #0c2036, inset 0 0 0 5px #debb7645, 0 8px 24px #0003;
+}
+.question-window::before, .question-window::after {
+  content: ""; position: absolute; left: 50%; width: 8px; height: 8px; transform: translate(-50%, -50%) rotate(45deg);
+  background: #ffda8f; box-shadow: 0 0 0 4px #0b2037;
+}
+.question-window::before { top: 0 }
+.question-window::after { top: 100% }
+.prompt {
+  margin: auto; max-height: 100%; overflow: auto; padding: .3em .7em; text-wrap: balance; min-width: 0; overflow-wrap: anywhere;
+  font-size: clamp(20px, min(2.25vw,4.2vh), 36px); line-height: 1.4; font-weight: 500;
+}
+.clue-short { font-size: clamp(28px, min(5.4vw, 9vh), 84px); font-weight: 750; letter-spacing: .07em; padding-inline: .25em }
+.clue-emoji {
+  font-family: "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
+  font-size: clamp(60px, min(16vw, 17vh), 180px); line-height: 1.2; padding: .08em 0;
+  filter: drop-shadow(0 .05em .06em #0004);
+}
+.media-wrap { min-width: 0; min-height: 0 }
+.question .media-wrap { display: grid; grid-template: minmax(120px,1fr) auto / minmax(0,1fr); overflow: auto }
+.media-choices { margin-top: 8px }
+.media-choices button { max-width: 100%; overflow-wrap: anywhere }
+.media-stage { container-type: size; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); align-items: center }
+.question-actions { min-height: 106px; padding-top: clamp(18px, 2.4vh, 26px) }
+.question-actions .primary { line-height: 1.5; padding-inline: 32px; max-width: 100% }
+.answer:not([hidden]) { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); gap: 14px; overflow: auto }
+.answer:has(.media-wrap) { grid-template-rows: auto minmax(135px,1fr) }
+.answer-text { padding: 6px; align-self: safe center; overflow-wrap: anywhere }
+.answer-label {
+  display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--gold);
+  font-size: clamp(12px,1vw,16px); text-transform: uppercase; letter-spacing: .14em; font-weight: 750;
+}
+.answer-label::before, .answer-label::after { content: ""; width: 2em; height: 1px; background: #caab6e }
+.answer h2 { color: var(--gold); font-size: clamp(28px,min(4vw,7vh),68px); margin: 10px 0 0; outline: none }
+@media(min-width: 761px) {
+  .answer:has(.media-wrap) { grid-template: minmax(0,1fr) / repeat(2,minmax(0,1fr)) }
+  .answer:has(.media-wrap) h2 { font-size: clamp(24px, min(2.65vw, 4.5vh), 42px) }
 }
 .media-frame { padding: 6px; border: 2px solid #d2a153; border-radius: 12px; background: #152137; box-shadow: 0 6px 15px #0006; overflow: hidden }
 .media-frame { height: 100%; display: grid; grid-template-rows: minmax(0,1fr) }
@@ -271,7 +301,7 @@ h1, h2 { line-height: 1.06; text-wrap: balance }
 }
 .photo-mount img {
   width: auto; height: auto; max-width: 100%;
-  max-height: calc(var(--stage-height) - var(--rim) - var(--foot));
+  max-height: calc(100cqh - var(--rim) - var(--foot));
   outline: 1px solid #bba987;
 }
 .photo-mount::before, .photo-mount::after {
@@ -281,15 +311,24 @@ h1, h2 { line-height: 1.06; text-wrap: balance }
 }
 .photo-mount::before { inset: 2px auto auto 2px }
 .photo-mount::after { inset: auto 2px 2px auto; transform: rotate(180deg) }
-.television { display: grid; grid-template-columns: minmax(0,1fr) 9%; align-items: stretch; gap: 8px; padding: 11px; border: 5px ridge #c09554; background: linear-gradient(90deg,#593320,#95623b,#553623); border-radius: 20px }
-.television video { align-self: center; border-radius: 10px; background: #07111d }
+/* Размер экрана телевизора ограничен и шириной, и высотой места под вложение. */
+.television {
+  --bezel: clamp(8px, 4cqh, 14px);
+  --panel: clamp(24px, 5cqw, 42px);
+  --screen-width: min(100cqw - 2 * var(--bezel) - var(--panel) - 6px, (100cqh - 2 * var(--bezel)) * 16 / 9);
+  place-self: center; height: auto; padding: var(--bezel); border: 0;
+  grid-template-columns: var(--screen-width) var(--panel); gap: 6px;
+  background: linear-gradient(90deg,#593320,#95623b,#553623); border-radius: 16px;
+  box-shadow: inset 0 0 0 3px #c09554, inset 0 0 0 5px #583621, 0 4px 10px #0005;
+}
+.television video { aspect-ratio: 16 / 9; height: auto; min-width: 0; border-radius: 8px; background: #07111d }
 .tuner { background: radial-gradient(circle at 50% 16%,#795336 5%,#efc884 6%,#493222 10%,transparent 11%), repeating-linear-gradient(0deg,#3e2b1f 0 2px,#775037 2px 4px); border-radius: 5px }
-.music { display: grid; justify-items: center; gap: 8px }
+.music { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: 8px }
 .headphones {
-  width: min(100%, 230px, 17vh); aspect-ratio: 1; background: url("media/headphones-art.jpg") 74.8% 50% / 335% auto no-repeat;
+  width: min(100%, 220px, calc(100cqh - 64px)); aspect-ratio: 1; background: url("media/headphones-art.jpg") 74.8% 50% / 335% auto no-repeat;
   mask-image: radial-gradient(ellipse,black 57%,transparent 74%);
 }
-audio { width: min(100%,330px) }
+audio { width: min(100%,330px); min-width: 0 }
 .media-error { color: var(--gold); text-align: center }
 .portrait {
   width: var(--portrait-size); aspect-ratio: 1; display: inline-block; border-radius: 50%;
@@ -298,21 +337,39 @@ audio { width: min(100%,330px) }
 }
 .portrait-0,.portrait-3 { --px: 0% } .portrait-1,.portrait-4 { --px: 50% } .portrait-2,.portrait-5 { --px: 100% }
 .portrait-0,.portrait-1,.portrait-2 { --py: 0% } .portrait-3,.portrait-4,.portrait-5 { --py: 100% }
+/* Дополнительные портреты для сетевой игры. */
+.portrait-6,.portrait-7,.portrait-8,.portrait-9,.portrait-10,.portrait-11,.portrait-12,.portrait-13,.portrait-14 {
+  background-image: url("media/winter-players-extra.png"); background-size: 300% 300%;
+}
+.portrait-6,.portrait-9,.portrait-12 { --px: 0% }
+.portrait-7,.portrait-10,.portrait-13 { --px: 50% }
+.portrait-8,.portrait-11,.portrait-14 { --px: 100% }
+.portrait-6,.portrait-7,.portrait-8 { --py: 0% }
+.portrait-9,.portrait-10,.portrait-11 { --py: 50% }
+.portrait-12,.portrait-13,.portrait-14 { --py: 100% }
 .score-number {
   min-width: 4.5ch; margin-top: 3px; padding: 1px 4px; border: 1px solid #a24f4b;
   border-radius: 6px; text-align: center; white-space: nowrap;
   color: #f2d9a7; background: #071a2ded; font-variant-numeric: tabular-nums; line-height: 1.25;
 }
-.award-hint { display: grid; justify-items: center; color: var(--cream); gap: 2px; font-size: 14px }
+#award-picker { min-height: 42px; color: var(--gold); cursor: pointer; text-align: center }
 .winners { display: flex; justify-content: center; gap: 8px; margin-top: 10px }
-.undo-award { visibility: hidden; border: 0; padding: 4px; color: var(--gold); background: transparent; text-decoration: underline; text-underline-offset: 3px }
 @media(max-width: 600px) {
   footer { gap: 3px; padding: 6px 4px }
-  footer::before, footer::after { display: none }
   #players { --portrait-size: clamp(26px, 6.8vw, 34px); gap: 2px }
   #players li { display: grid; grid-template-columns: var(--portrait-size) 24px; align-content: center; gap: 2px 1px }
   .player-total { display: contents }
-  .score-number { grid-column: 1 / -1; grid-row: 2; justify-self: center; margin: 0 }
+  /* Дополнительные портреты для сетевой игры. */
+.portrait-6,.portrait-7,.portrait-8,.portrait-9,.portrait-10,.portrait-11,.portrait-12,.portrait-13,.portrait-14 {
+  background-image: url("media/winter-players-extra.png"); background-size: 300% 300%;
+}
+.portrait-6,.portrait-9,.portrait-12 { --px: 0% }
+.portrait-7,.portrait-10,.portrait-13 { --px: 50% }
+.portrait-8,.portrait-11,.portrait-14 { --px: 100% }
+.portrait-6,.portrait-7,.portrait-8 { --py: 0% }
+.portrait-9,.portrait-10,.portrait-11 { --py: 50% }
+.portrait-12,.portrait-13,.portrait-14 { --py: 100% }
+.score-number { grid-column: 1 / -1; grid-row: 2; justify-self: center; margin: 0 }
   .score-steps { grid-column: 2; grid-row: 1 }
   .score-steps button { width: 24px; height: 24px }
   .scene-controls { padding-left: 3px }
@@ -333,9 +390,8 @@ audio { width: min(100%,330px) }
   .card-head { grid-template-columns: auto auto; justify-content: center; gap: 10px 14px }
   .category { font-size: 13px }
   .card-head .plaque { grid-area: 1 / 1 / 2 / -1; justify-self: center; font-size: 11px; padding: 5px 14px }
-  .answer-with-media h2 { font-size: clamp(22px, 5vw, 32px) }
-  .media-stage { --stage-height: clamp(140px, 30vw, 205px) }
-  .headphones { width: min(160px, 17vh) } .music { min-width: 0 }
+  .question-intro { height: calc(4lh + 6px); font-size: clamp(16px, 4.4vw, 18px) }
+  .prompt { padding-inline: .15em }
 }
 @media(max-aspect-ratio: 1/1) {
   body { background: radial-gradient(ellipse,#092449,#031735) }
@@ -349,4 +405,48 @@ audio { width: min(100%,330px) }
       linear-gradient(to top, black, transparent 18%), linear-gradient(90deg, black, #0003 16% 84%, black);
     mask-composite: intersect, add;
   }
+}
+
+/* Keep the controls visible while long boards and questions scroll inside the scene. */
+body { height: 100svh; min-height: 0; overflow: hidden }
+main { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column }
+footer { flex: 0 0 auto; max-height: 38svh }
+#players { max-height: 32svh; overflow-y: auto; padding: 5px }
+.scene { width: 100% }
+.board { margin: auto; }
+.question {
+  flex: 1 0 0; min-height: 0; margin: 0 auto; padding-top: clamp(8px, 2vh, 22px);
+  display: grid; grid-template: auto auto minmax(0,1fr) / minmax(0,1fr);
+}
+@media(max-height: 800px) {
+  main:has(.question) { padding-block: 28px 4px }
+  .countdown { margin-top: 2px }
+  .question { padding-top: 8px }
+  .question-actions { min-height: 90px; padding-top: 18px }
+  .question .show-answers { padding: 9px 18px; margin: 0 auto }
+}
+@media(max-width: 700px) {
+  main:has(.question) { padding-block: 4px }
+  .question { padding-top: 4px }
+  .question .card-head { min-height: 77px }
+  .question .countdown { margin-top: 2px }
+  .question-actions { min-height: 90px; padding-top: 18px }
+  .question-actions .primary { font-size: 14px; padding: 10px 16px }
+  .answer:has(.media-wrap) { gap: 6px }
+  .answer:has(.media-wrap) h2 { font-size: 20px; margin-top: 5px }
+  .answer-text { padding: 2px }
+}
+@media(min-width: 701px) and (max-height: 740px) {
+  .question .countdown { min-height: 34px }
+}
+@media(min-width: 701px) and (max-height: 620px) {
+  main:has(.question) { padding-block: 12px 0 }
+  .question { padding-top: 4px }
+  .question .card-head { min-height: 40px }
+  .question .countdown { min-height: 30px }
+  .question-actions { min-height: 80px; padding-top: 14px }
+  .question-actions .primary { font-size: 14px; padding-block: 7px }
+}
+@media (min-aspect-ratio: 1/1) {
+  :fullscreen footer { margin-bottom: max(3vh, calc(53vh - 26.33vw), env(safe-area-inset-bottom)) }
 }

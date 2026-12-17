@@ -9,14 +9,23 @@
   <script src="sparkler.js" defer></script>
   <script src="quiz-pack.js" defer></script>
   <script src="quiz-demo.js" defer></script>
+  <script src="quiz-sound.js?v=8" defer></script>
   <script src="quiz.js?v=pack" defer></script>
 </head>
 <body>
   <div id="snowfall" aria-hidden="true" hidden></div>
   <main id="content" tabindex="-1"></main>
   <footer>
-    <ul id="players" aria-label="Счёт участников"></ul>
+    <ul id="players" aria-label="Счёт участников" hidden></ul>
     <div class="scene-controls">
+      <div class="music-control">
+        <button type="button" data-action="music" data-tid="music" aria-label="Включить музыку" title="Включить музыку" aria-pressed="false"><span aria-hidden="true">♫</span></button>
+        <div class="volume-panel">
+          <label for="music-volume">Громкость музыки <output id="music-volume-value" for="music-volume">20%</output></label>
+          <input id="music-volume" data-tid="music-volume" type="range" min="0" max="100" value="20" aria-label="Громкость музыки">
+        </div>
+      </div>
+      <button type="button" data-action="sound" data-tid="sound" aria-label="Выключить все звуки" title="Выключить все звуки" aria-pressed="false"><span aria-hidden="true">🔊</span></button>
       <button type="button" data-action="snow" data-tid="snow" aria-label="Снег" title="Снег" aria-pressed="false"><span aria-hidden="true">❄</span></button>
       <button type="button" data-action="fullscreen" data-tid="fullscreen" aria-label="На весь экран" title="На весь экран" aria-pressed="false"><span aria-hidden="true">⛶</span></button>
       <button type="button" popovertarget="settings" data-tid="settings" aria-label="Настройки" title="Настройки"><span aria-hidden="true">⚙︎</span></button>
@@ -24,6 +33,7 @@
   </footer>
   <section id="settings" popover aria-labelledby="settings-title">
     <h2 id="settings-title">Настройки</h2>
+    <button type="button" class="plain settings-invite" data-action="invite" data-tid="settings-invite" hidden>Пригласить участников</button>
     <form id="timer-settings">
       <label for="question-seconds">Время на ответ, сек.</label>
       <input id="question-seconds" data-tid="question-seconds" type="number" inputmode="numeric" min="1" max="600" step="1" value="30" required aria-describedby="timer-help">
@@ -45,6 +55,8 @@
       </div>
     </form>
   </section>
+  <audio id="timer-clock" src="media/timer-end.wav" preload="auto"></audio>
+  <audio id="background-music" src="attachments/music.mp3" preload="none" loop></audio>
   <noscript>Для просмотра экранов включите JavaScript в браузере.</noscript>
 </body>
 </html>

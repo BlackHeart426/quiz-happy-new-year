@@ -1,13 +1,3 @@
-.invite {
-  display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  padding:9px 14px; color:var(--cream); line-height:1.25;
-}
-.invite svg,.joined {color:var(--gold)}
-.joined {font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums}
-.invite:hover,.invitation button:hover {border-color:var(--gold)}
-.cover .invite {margin:0 0 0 12px; vertical-align:middle; min-height:43px}
-.board-head .invite {position:absolute; right:calc(50% + clamp(140px,13vw,185px)); top:0}
-.board-head .results-icon {left:calc(50% + clamp(140px,13vw,185px)); right:auto}
 :is(.invitation,.review) {
   color:var(--cream); background:linear-gradient(145deg,#102c47,var(--night));
   width:min(480px,94vw); border:1px solid #bc955b; border-radius:18px;
@@ -22,8 +12,6 @@
 #links summary {font-size:14px; cursor:pointer; color:var(--gold); margin-bottom:6px}
 #links a {color:var(--gold); font-size:14px; overflow-wrap:anywhere; text-align:left}
 #links button {padding:8px 10px; color:var(--gold)}
-.roster {display:flex; gap:10px; justify-content:center; --portrait-size:min(10vw,46px)}
-.roster > span:not(.connected) {opacity:.42;filter:grayscale(.8)}
 #roster-count {margin-top:10px; font-size:14px; color:var(--gold)}
 .connected .portrait {position:relative}
 .connected .portrait::before {
@@ -36,8 +24,7 @@
 }
 button:disabled {cursor:default}
 .card-head button:disabled {opacity:.58}
-.show-answers {margin:6px auto 4px}
-.show-answers:not([hidden]) + .award-hint span {display:none}
+.show-answers {margin:0 auto}
 .review {width:min(940px,94vw); max-height:90dvh; overscroll-behavior:contain; padding:26px}
 .review:has(.review-card:only-child) {width:min(480px,94vw)}
 .review:has(.review-card:nth-child(2):last-child,.review-card:nth-child(4):last-child) {width:min(720px,94vw)}
@@ -62,19 +49,28 @@ button:disabled {cursor:default}
 .review-card button[aria-pressed=true] {background:#792c39; color:var(--cream); border-color:#792c39}
 .review-card.unanswered {background:#0d263c; color:#dccdb8; border-color:#887852}
 .review-card.unanswered h3 {color:var(--cream)}
+.review-card.unanswered button[aria-pressed=false] {color:var(--cream);border-color:#ad8b57}
+.review-card.unanswered button[aria-pressed=false]:hover {background:#fff2d61a}
 @media(max-width:600px) {
   .review {padding:26px 14px 16px}
   .review-card {gap:8px; padding:12px}
   .show-answers {padding:10px; font-size:14px}
-  .answer-with-media:has(.show-answers:not([hidden])) {grid-template-columns:100%}
 }
 @media(max-width:880px) {
-  .board-head .invite {position:static; display:flex; margin:14px auto 0}
   .board-head .results-icon {left:auto; right:0}
-  .cover .invite {display:flex; margin:12px auto 0; min-height:36px}
 }
 @media(max-width:460px) {
   .board-head .results-icon {top:46px}
   #links div {flex-direction:column; padding:10px}
   .invitation {padding-inline:14px}
 }
+
+#players { grid-template-columns:repeat(min(6,var(--connected-count,1)),minmax(0,1fr)) }
+#players li[hidden] { display:none }
+.settings-invite { margin-bottom:16px }
+
+
+.lobby { width:min(740px,100%); text-align:center }
+.lobby h1 { font-size:clamp(40px,5vw,68px); line-height:1 }
+.lobby-count { color:var(--gold); font-variant-numeric:tabular-nums }
+@media(max-width:600px) { #players { grid-template-columns:repeat(min(3,var(--connected-count,1)),minmax(0,1fr)) } }

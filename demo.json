@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 1,
+  "title": "Демо: форматы вопросов",
+  "rounds": [
+    {
+      "title": "Демо",
+      "categories": [
+        {
+          "title": "Фильм, сериал или игра",
+          "questions": [
+            {
+              "id": "screen",
+              "points": 100,
+              "title": "Какой это фильм?",
+              "prompt": "Программист узнаёт, что привычный мир — искусственная реальность, и выбирает красную таблетку.",
+              "answer": "Матрица"
+            }
+          ]
+        },
+        {
+          "title": "Ребус",
+          "questions": [
+            {
+              "id": "rebus",
+              "points": 100,
+              "title": "Какая река зашифрована в ребусе?",
+              "prompt": "ВОЛ + ГА",
+              "answer": "Волга"
+            }
+          ]
+        },
+        {
+          "title": "Эмодзи-загадка",
+          "questions": [
+            {
+              "id": "emoji",
+              "points": 100,
+              "title": "Угадайте мультфильм по эмодзи",
+              "prompt": "🦁👑",
+              "answer": "Король Лев"
+            }
+          ]
+        },
+        {
+          "title": "Ассоциации",
+          "questions": [
+            {
+              "id": "associations",
+              "points": 100,
+              "title": "Угадайте литературного героя по ассоциациям",
+              "prompt": "Лондон · скрипка · дедукция · доктор Ватсон",
+              "answer": "Шерлок Холмс"
+            }
+          ]
+        },
+        {
+          "title": "Песня по ТЗ",
+          "questions": [
+            {
+              "id": "song-brief",
+              "points": 100,
+              "title": "Какая песня подходит под это ТЗ?",
+              "prompt": "Описать поездку под звон колокольчиков на открытых санях, запряжённых одной лошадью.",
+              "answer": "Jingle Bells",
+              "answerMedia": [
+                {
+                  "type": "audio",
+                  "src": "demo-media/song.wav",
+                  "label": "Послушать мелодию"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Плохой пересказ",
+          "questions": [
+            {
+              "id": "bad-summary",
+              "points": 100,
+              "title": "Угадайте кинотрилогию по пересказу",
+              "prompt": "Небольшая компания несёт опасное украшение к вулкану, пока его прежний владелец пытается вернуть пропажу.",
+              "answer": "Властелин колец"
+            }
+          ]
+        },
+        {
+          "title": "Цитата",
+          "questions": [
+            {
+              "id": "quote",
+              "points": 100,
+              "title": "Кто это сказал?",
+              "prompt": "«Я мыслю, следовательно, существую»",
+              "answer": "Рене Декарт"
+            }
+          ]
+        },
+        {
+          "title": "Общее слово",
+          "questions": [
+            {
+              "id": "common-word",
+              "points": 100,
+              "title": "Какое слово подходит к каждому из этих прилагательных?",
+              "prompt": "Железная · автомобильная · лесная",
+              "answer": "Дорога"
+            }
+          ]
+        },
+        {
+          "title": "Продолжить реплику",
+          "questions": [
+            {
+              "id": "finish-line",
+              "points": 100,
+              "title": "Продолжите известную фразу",
+              "prompt": "«Люблю грозу в начале …»",
+              "answer": "мая"
+            }
+          ]
+        },
+        {
+          "title": "Анаграмма",
+          "questions": [
+            {
+              "id": "anagram",
+              "points": 100,
+              "title": "Переставьте буквы и назовите фильм о симуляции реальности",
+              "prompt": "ТРИЦАМА",
+              "answer": "Матрица"
+            }
+          ]
+        },
+        {
+          "title": "Пропущенные буквы",
+          "questions": [
+            {
+              "id": "missing-letters",
+              "points": 100,
+              "title": "Восстановите название фильма о мальчике-волшебнике",
+              "prompt": "Г_РР_ П_ТТ_Р",
+              "answer": "Гарри Поттер"
+            }
+          ]
+        },
+        {
+          "title": "Только согласные",
+          "questions": [
+            {
+              "id": "consonants",
+              "points": 100,
+              "title": "Угадайте мультфильм о львёнке по согласным",
+              "prompt": "КРЛЬ ЛВ",
+              "answer": "Король Лев"
+            }
+          ]
+        },
+        {
+          "title": "Слово с фрагментом букв",
+          "questions": [
+            {
+              "id": "word-fragment",
+              "points": 100,
+              "title": "У какого хищника из семейства псовых в названии есть эти три буквы подряд?",
+              "prompt": "ВОЛ",
+              "answer": "Волк"
+            }
+          ]
+        },
+        {
+          "title": "По картинке",
+          "questions": [
+            {
+              "id": "picture",
+              "points": 100,
+              "prompt": "Что изображено на открытке?",
+              "answer": "Заснеженный дом",
+              "questionMedia": [
+                {
+                  "type": "image",
+                  "src": "demo-media/post.jpg",
+                  "label": "Посмотреть фрагмент"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "По песне",
+          "questions": [
+            {
+              "id": "song",
+              "points": 100,
+              "prompt": "Узнайте песню по мелодии.",
+              "answer": "Jingle Bells",
+              "questionMedia": [
+                {
+                  "type": "audio",
+                  "src": "demo-media/song.wav",
+                  "label": "Прослушать фрагмент"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "По саундтреку",
+          "questions": [
+            {
+              "id": "soundtrack",
+              "points": 100,
+              "prompt": "Узнайте произведение по фрагменту музыки к спектаклю «Пер Гюнт».",
+              "answer": "В пещере горного короля — Эдвард Григ",
+              "questionMedia": [
+                {
+                  "type": "audio",
+                  "src": "demo-media/soundtrack.wav",
+                  "label": "Прослушать фрагмент"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "По видеоотрывку",
+          "questions": [
+            {
+              "id": "video",
+              "points": 100,
+              "prompt": "Что показано в видеоотрывке?",
+              "answer": "Часы",
+              "questionMedia": [
+                {
+                  "type": "video",
+                  "src": "demo-media/clock.mp4",
+                  "label": "Посмотреть фрагмент"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Что произойдёт дальше?",
+          "questions": [
+            {
+              "id": "next",
+              "points": 100,
+              "prompt": "Что произойдёт сразу после остановки видео?",
+              "answer": "Костяшки домино начнут падать цепочкой.",
+              "questionMedia": [
+                {
+                  "type": "video",
+                  "src": "demo-media/predict-question.mp4",
+                  "label": "Смотреть фрагмент"
+                }
+              ],
+              "answerMedia": [
+                {
+                  "type": "video",
+                  "src": "demo-media/predict-answer.mp4",
+                  "label": "Посмотреть продолжение"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Клип без звука",
+          "questions": [
+            {
+              "id": "silent",
+              "points": 100,
+              "prompt": "Какую песню братьев Гершвинов из мюзикла 1930 года исполняют в клипе без звука?",
+              "answer": "I Got Rhythm",
+              "questionMedia": [
+                {
+                  "type": "video",
+                  "src": "demo-media/silent-question.mp4",
+                  "label": "Смотреть клип без звука"
+                }
+              ],
+              "answerMedia": [
+                {
+                  "type": "video",
+                  "src": "demo-media/silent-answer.mp4",
+                  "label": "Смотреть фрагмент со звуком"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
