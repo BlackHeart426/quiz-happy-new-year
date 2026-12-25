@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102338">
+  <title>Настройка пака · Новогодний квиз</title>
+  <link rel="stylesheet" href="pack-editor.css?v=topic-tabs">
+  <script src="quiz-pack.js" defer></script>
+  <script src="pack-editor.js?v=topic-tabs" defer></script>
+</head>
+<body>
+  <header class="topbar"><a href="index.html" class="back">← К игре</a><span>НОВОГОДНИЙ КВИЗ</span></header>
+  <main>
+    <section class="intro">
+      <p class="eyebrow">МАСТЕРСКАЯ ВЕДУЩЕГО</p>
+      <h1>Настройка пака</h1>
+      <p>Откройте папку пака или создайте новый. При сохранении вопросы и вложения объединятся с изменениями в папке.</p>
+    </section>
+    <section class="toolbar" aria-label="Загрузка пака">
+      <div><button class="upload" id="open-folder" data-tid="editor-open-folder" type="button">Открыть папку</button><input id="pack-folder" hidden data-tid="editor-folder" type="file" webkitdirectory multiple><p class="help">Выберите «novogodniy-kviz» или папку приложения «custom-quiz».</p></div>
+      <div id="pack-choice" hidden><label for="pack-file">Файл набора</label><select id="pack-file" data-tid="editor-file"></select></div>
+      <button id="new-pack" class="secondary" data-tid="editor-new" type="button">Создать пак</button>
+    </section>
+    <p id="notice" class="notice" role="status" aria-live="polite">Выберите папку, чтобы начать.</p>
+    <div id="workspace" hidden>
+      <div class="overview"><div><p class="eyebrow">ВАШ ПАК</p><label for="pack-title">Название пака</label><input id="pack-title" data-tid="editor-title"></div><div id="summary" class="summary"></div></div>
+      <div class="pack-nav">
+        <div class="round-nav">
+          <div id="round-tabs" role="tablist" aria-label="Раунды пака"></div>
+          <button id="add-round" class="secondary small" type="button" aria-label="Добавить раунд" data-tid="editor-add-round">＋<span>Добавить раунд</span></button>
+        </div>
+        <div class="topic-nav">
+          <div id="topic-tabs" role="tablist" aria-label="Темы раунда"></div>
+          <button id="add-topic" class="secondary small" type="button" aria-label="Добавить тему" data-tid="editor-add-topic">＋<span>Добавить тему</span></button>
+        </div>
+      </div>
+      <div id="rounds" role="tabpanel"></div>
+      <p class="help final-help">ZIP содержит вопросы и все медиа. В отдельном JSON есть только текст и пути к файлам.</p>
+    </div>
+  </main>
+  <aside id="save-bar" class="save-bar" aria-label="Сохранение пака" hidden>
+    <div class="save-bar-inner">
+      <p id="save-notice" class="save-notice" role="status" aria-live="polite"></p>
+      <div class="save-actions">
+      <button id="save-file" class="save" data-tid="editor-save-file" type="button" disabled>Сохранить пак</button>
+      <button id="save-json" class="secondary" data-tid="editor-save-json" type="button" disabled>Только JSON</button>
+      <button id="save" class="secondary" data-tid="editor-save" type="button" disabled>Скачать ZIP</button>
+      </div>
+    </div>
+  </aside>
+</body>
+</html>

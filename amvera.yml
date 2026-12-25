@@ -4,8 +4,8 @@ meta:
     name: npm
     version: 22
 build:
-  skip: true
+  additionalCommands: npm run build:online
 run:
-  scriptName: v2/server.mjs
+  command: npm start
   persistenceMount: /data
   containerPort: 4179

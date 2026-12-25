@@ -1,56 +1,95 @@
 body { padding: clamp(46px,8vh,96px) 0; }
 main { width: min(860px,76%); color: var(--cream); text-align:center }
-h1,h2 {font-family:var(--heading-serif)}
 h1 {font-size:clamp(34px,4vw,60px);margin:6px 0 22px}
 h2 {margin: 16px 0;font-size:clamp(24px,2.6vw,38px)}
 #role,.caption {font-size:14px;letter-spacing:.06em;color:var(--gold)}
 p {line-height:1.5}
+.player-bar {display:flex;align-items:center;justify-content:space-between;gap:8px}
+#role {display:flex;align-items:center;gap:6px;margin:0;text-align:left;text-wrap:balance;min-width:0}
+#role > span:last-child { overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere }
+#role .portrait {flex:none;--portrait-size:clamp(30px,9vw,42px)}
+.player-bar .scene-controls {
+  display:flex;flex:none;gap:0;padding:2px;
+  border:1px solid #ac8d6070;border-radius:24px;background:#071b35e8;
+}
+.player-bar button {width:clamp(36px,11vw,44px);height:40px;border-radius:20px}
+.player-bar .volume-panel {top:100%;bottom:auto;left:0;right:auto}
+@media(max-width:540px) {
+  #role .role-label {display:none}
+  #role {font-size:clamp(12px,3.6vw,13px);letter-spacing:normal}
+}
 button:disabled {opacity:.5;cursor:default}
 .panel,details {background:#081e31f0;border:1px solid #ae8a535e;border-radius:14px;padding:clamp(14px,2vw,25px);margin:14px auto}
-summary {cursor:pointer;font-weight:650}
+summary {cursor:pointer;font-weight:600}
 a {color:var(--gold);overflow-wrap:anywhere}
 .choices {display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:16px 0}
 .hero {display:grid;justify-items:center;gap:5px}
 .choices .hero {padding:10px 14px}
 .portrait {--portrait-size:46px}
-.own-score {margin-top:16px;color:var(--gold);font-size:22px;font-weight:700}
+.own-score {margin-top:16px;color:var(--gold);font-size:22px;font-weight:600}
+#name-form {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px;
+  width:min(100%,390px); margin:22px auto 26px; text-align:left;
+}
+#name-form label, #name-hint {grid-column:1/-1}
+#name-form label {font-weight:600;color:var(--gold)}
+#name-form input {min-width:0;font-size:16px}
+#name-form input::placeholder {color:#c4cfe1}
+#name-form button {padding:10px 14px;font-size:14px}
+#name-hint {color:#e5d3b5;line-height:1.35;overflow-wrap:anywhere}
 .line {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .line strong {min-width:100px}
-input,textarea {font:inherit;color:var(--cream);background:var(--night);border:1px solid #ac8d60;border-radius:7px;padding:9px}
+input:not([type=range]),textarea {font:inherit;color:var(--cream);background:var(--night);border:1px solid #ac8d60;border-radius:7px;padding:9px}
 input[type=number]{width:5em}
 textarea {width:100%;resize:vertical;min-height:78px;margin:8px auto}
 textarea:disabled {opacity:.75}
 body:has(.question-window) { padding-block:clamp(36px,5.6svh,70px) clamp(30px,4svh,60px) }
-main:has(.question-window) {padding-block: 8px; overflow-wrap:anywhere}
+/* Боковые поля оставляют место для искр за краями рамки. */
+main:has(.question-window) {width:100%;padding-block:8px;overflow-wrap:anywhere;--gutter:max(12%, 50% - 430px)}
+main:has(.question-window) > :is(.player-bar, #scene, #message) {padding-inline:var(--gutter)}
+@media(max-width:600px) {
+  main:has(.question-window) {--gutter:5%}
+}
 main:has(.question-window) header {display:none}
 #scene:has(.question-window) {
-  flex: 1 0 0; min-height:0; display: grid;
-  grid-template: auto auto minmax(200px,1fr) 42px auto / minmax(0,1fr);
+  --dial: clamp(42px, 7svh, 64px);
+  position:relative; flex: 1 0 0; min-height:0; display: grid; overflow-x:clip;
+  grid-template: auto auto minmax(150px,1fr) auto / minmax(0,1fr);
 }
-#scene > .caption {margin:6px 0; min-height:2lh; align-content:center}
+#scene > .caption {
+  grid-area:1 / 1; margin:6px 0; padding-inline:calc(var(--dial) + 20px);
+  min-height:max(2lh, var(--dial)); align-content:center; text-wrap:balance;
+}
+#progress {grid-area:1 / 1; place-self:center end; margin-right:12px}
+#scene .countdown-end {display:none;grid-area:3 / 1;z-index:2;pointer-events:none}
+#progress.on-frame[data-expired] + .countdown-end {display:block}
 #scene .question-intro {font-size:clamp(16px,min(4.4vw,3vh),24px)}
+@media(max-width:700px) and (max-height:640px) {
+  #scene .question-intro {height:3lh}
+  #scene:has(.answer-cover) #answer-form {min-height:0}
+}
 #scene .media-wrap {container-type:size; overflow:auto}
 #scene figure {height:100%;display:flex;flex-direction:column;align-items:center;justify-content:safe center}
+#scene .media-stage {height:100%}
 #scene figure + figure {margin-top:14px}
 #scene figcaption {margin-bottom:6px;font-size:14px;color:var(--gold)}
-#scene .question-asset {display:block;max-width:100%;max-height:100%;border-radius:8px;object-fit:contain}
-#scene video.question-asset {aspect-ratio:16/9;width:min(100%, (100cqh - 26px) * 16 / 9);background:#07111d}
-#answer-form {grid-row:5;min-height:184px}
+#scene img.question-asset:not(.answer-cover) {display:block;max-width:100%;max-height:100%;border-radius:8px;object-fit:contain}
+#scene figure .video-player {flex:1;min-height:110px}
+#answer-form {margin-top:16px;min-height:184px}
 #scene .clue-emoji {font-size:clamp(58px,min(20vw,14vh),146px)}
 #scene .clue-prose {font-size:clamp(18px,2.1vw,28px)}
-#scene .answer-label {font-size:11px;letter-spacing:.06em}
-#scene .answer h2 {font-family:inherit;font-size:clamp(24px,4vw,38px)}
 @media(max-width:760px) {
   #scene .answer:has(.media-wrap) {gap:6px}
   #scene .answer:has(.media-wrap) h2 {font-size:20px;margin-top:5px}
   #scene .answer-text {padding:2px}
 }
-#progress {width:min(270px,80%);margin:auto}
-#progress i {animation:none}
-#progress[data-expired] .ember {display:none}
 #message:empty, .feedback:empty { display:none }
 #message,.feedback {min-height:1.4em;color:var(--gold);margin-top:10px}
 @media(max-width:600px){main{width:90%}.choices{gap:6px}.hero{font-size:14px}.panel{padding:12px}}
-#scene .answer-label::before, #scene .answer-label::after { display:none }
 #answer {display:block;min-height:60px;margin-block:6px}
 #answer:disabled { min-height:52px; height:52px; margin-bottom:0 }
+main:has(.results) header { display:none }
+#scene:has(.results) { margin-block:auto; padding-block:12px }
+@media(max-width:390px) {
+  .player-bar .volume-panel { left: -12px }
+}

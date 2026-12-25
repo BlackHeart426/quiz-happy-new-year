@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мои комнаты · Почта Деда Мороза</title>
+  <link rel="stylesheet" href="/quiz.css">
+  <link rel="stylesheet" href="/host.css">
+  <script src="/rooms.js" defer></script>
+</head>
+<body>
+  <main>
+    <section class="scene cover lobby rooms">
+      <p class="cover-kicker">Почта Деда Мороза</p>
+      <h1>Мои комнаты</h1>
+      <p class="intro">Создайте отдельную игру для своей компании. У каждой комнаты свои вопросы, участники и счёт.</p>
+      <button class="primary" id="create-room" disabled>Создать игру <span class="arrow" aria-hidden="true">→</span></button>
+      <p id="room-error" role="alert"></p>
+      <ul id="rooms" aria-label="Ваши игры"></ul>
+      <p class="meta">Чтобы продолжить игру, вернитесь в этот браузер.<br>Комната закроется через 12 часов без действий ведущего.</p>
+    </section>
+  </main>
+</body>
+</html>

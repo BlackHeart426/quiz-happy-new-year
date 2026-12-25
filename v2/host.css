@@ -16,21 +16,62 @@
 }
 button:disabled {cursor:default}
 .card-head button:disabled {opacity:.58}
-@media(max-width:880px) {
-  .board-head .results-icon {left:auto; right:0}
-}
 @media(max-width:460px) {
-  .board-head .results-icon {top:46px}
   #links div {flex-direction:column; padding:10px}
   .invitation {padding-inline:14px}
 }
 
-#players { grid-template-columns:repeat(min(6,var(--connected-count,1)),minmax(0,1fr)) }
 #players li[hidden] { display:none }
+.player-nickname {
+  max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  font-size:13px; font-weight:600; color:var(--cream); text-align:center;
+}
+#players:not(.with-names) .player-nickname { display:none }
+#players.with-names .player-total { width:clamp(60px,7vw,100px) }
+@media(max-width:600px) {
+  .player-nickname { grid-column:1/-1; grid-row:3; justify-self:center; font-size:11px }
+}
+/* В большой компании оставляем один ряд, на узких экранах его можно прокрутить. */
+footer:has(#players:not([hidden]) > :nth-child(7 of .connected)) {
+  padding-inline: 6px 10px;
+  background: #071933eb;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px #c497565c;
+}
+#players:has(> :nth-child(7 of .connected)) {
+  --portrait-size: clamp(38px, 3.6vw, 54px);
+  grid-template-columns: repeat(var(--connected-count), clamp(54px, 4.8vw, 76px));
+  gap: 0;
+  overflow-x: auto;
+
+  li.connected { position: relative; display: flex; flex-direction: column; gap: 3px }
+  .player-total { display: grid; width:100% }
+  .player-nickname { grid-row:auto; font-size:11px }
+  .score-number { margin: 0; font-size: clamp(13px, 1.15vw, 16px) }
+  .score-steps { grid-template-columns: repeat(2, 24px) }
+  .score-steps button { width: 24px }
+
+  @media (hover: hover) and (pointer: fine) {
+    .player-total { grid-template-rows: minmax(48px, auto) auto; align-items: center }
+    .score-steps {
+      position: absolute; top: 0; right: 0; grid-template-columns: 1fr; gap: 0;
+      border-radius: 6px; background: var(--night);
+    }
+    .score-steps button { height: 24px }
+  }
+}
 .settings-invite { margin-bottom:16px }
 
-
-.lobby { width:min(740px,100%); text-align:center }
-.lobby h1 { font-size:clamp(40px,5vw,68px); line-height:1 }
-.lobby-count { color:var(--gold); font-variant-numeric:tabular-nums }
-@media(max-width:600px) { #players { grid-template-columns:repeat(min(3,var(--connected-count,1)),minmax(0,1fr)) } }
+.rooms { padding-bottom: 6vh }
+.rooms .meta { line-height: 1.55; text-wrap: balance }
+#room-error:not(:empty) { margin-top: 16px; color: #ffb3a4 }
+#rooms { display: grid; gap: 10px; margin: 24px auto; padding: 0; max-width: 520px }
+#rooms li {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px; text-align: left;
+  background: #071b35eb; border: 1px solid #c4975669; border-radius: 14px;
+}
+#rooms a { flex: 1; font-weight: 600; color: var(--cream); text-decoration: none; overflow-wrap: anywhere }
+#rooms a:hover { text-decoration: underline }
+#rooms small { display: block; margin-top: 5px; color: var(--gold); font-weight: 500 }
+#rooms .plain:hover { background: #821a26 }
+#settings .rooms-link { display: block; margin-bottom: 16px; font-size: 14px }

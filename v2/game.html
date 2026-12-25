@@ -6,9 +6,20 @@
   <link rel="stylesheet" href="/quiz.css"><link rel="stylesheet" href="/game.css">
   <script src="/sparkler.js" defer></script>
   <script src="/quiz-pack.js" defer></script>
+  <script src="/quiz-sound.js" defer></script>
+  <script src="/quiz-results.js" defer></script>
   <script src="/game.js" defer></script>
 </head>
-<body><main><p id="role"></p><header><h1>Почта Деда Мороза</h1></header>
+<body>
+<div id="snowfall" aria-hidden="true" hidden></div>
+<main>
+  <div class="player-bar">
+    <p id="role"></p>
+    <div class="scene-controls" role="group" aria-label="Звук и экран"></div>
+  </div>
+  <header><h1>Почта Деда Мороза</h1></header>
   <section id="scene" aria-label="Игра"></section>
   <p id="message" role="status"></p>
-</main></body></html>
+</main>
+<audio id="background-music" src="/attachments/music.mp3" preload="none" loop></audio>
+</body></html>

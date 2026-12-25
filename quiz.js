@@ -1,8 +1,10 @@
-const network = globalThis.quizHost;
-let pack = globalThis.demoPack;
-let roundIndex = 0;
+const online = location.protocol !== 'file:' && /^\/host(?:\/|$)/.test(location.pathname);
+let session;
+let state;
 let assets = packAssets([]);
-function currentCard() { return pack.rounds[roundIndex].topics[row].cards[col]; }
+function gameScreen(game) {
+  return game.question ? 'card' : game.started ? game.phase : 'cover';
+}
 function escapeHtml(value) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
@@ -18,7 +20,7 @@ function clearImport() {
 fileInput.addEventListener('change', () => { folderInput.value = ''; clearImport(); });
 folderInput.addEventListener('change', clearImport);
 const secondsInput = document.querySelector('#question-seconds');
-const timerSettingsKey = 'winter-quiz.question-seconds';
+const timerSettingsKey = 'winter-quiz.question-seconds' + (online ? location.pathname.slice('/host'.length) : '');
 let questionSeconds = secondsInput.valueAsNumber;
 try {
   const saved = Number(localStorage.getItem(timerSettingsKey));
@@ -30,7 +32,7 @@ const settings = document.querySelector('#settings');
 settings.addEventListener('beforetoggle', event => {
   if (event.newState === 'open') {
     secondsInput.value = questionSeconds;
-    document.querySelector('#active-pack').textContent = 'Текущий набор — ' + pack.title;
+    document.querySelector('#active-pack').textContent = 'Текущий набор — ' + (state?.title || '…');
   }
   fileInput.value = '';
   folderInput.value = '';
@@ -42,26 +44,16 @@ document.querySelector('#timer-settings').addEventListener('submit', async event
   const seconds = secondsInput.valueAsNumber;
   const file = fileInput.files[0];
   if (file) {
-    let nextPack;
     try {
       const source = await file.text();
       if (revision !== importRevision) return;
-      nextPack = parseQuizPack(source);
-      if (network) await network.load(source, folderInput.files);
+      await session.load(parseQuizPack(source), source, Array.from(folderInput.files));
     }
     catch (error) {
       if (revision === importRevision) packError.textContent = error.message;
       return;
     }
     if (revision !== importRevision) return;
-    if (!network) {
-      const previousAssets = assets;
-      assets = packAssets(folderInput.files);
-      pack = nextPack;
-      restart();
-      render();
-      previousAssets.release();
-    }
   }
   questionSeconds = seconds;
   try { localStorage.setItem(timerSettingsKey, String(questionSeconds)); }
@@ -70,73 +62,58 @@ document.querySelector('#timer-settings').addEventListener('submit', async event
   if (file) { content.focus({ preventScroll: true }); window.scrollTo(0, 0); }
 });
 let countdownTimeout;
-let questionDeadline = 0;
-let questionDuration = 0;
-let cardPhase = 'open';
-const gameStateKey = 'winter-quiz.game-session';
 const content = document.querySelector('#content');
-const played = new Set();
-let screen = 'cover';
-let row = 0;
-let col = 0;
-const animals = ['Лиса', 'Заяц', 'Медведь', 'Сова', 'Снегирь', 'Ёж'];
-if (network) animals.push('Белка', 'Волк', 'Олень', 'Енот', 'Пингвин', 'Красная панда', 'Кот', 'Собака', 'Белый медведь');
-const adjustments = animals.map(() => 0);
-const awards = new Map();
+const { applyTimerMode, quizSound } = setupSceneControls(content, notify, 'winter-quiz.');
 const players = document.querySelector('#players');
 
-function score(player) {
-  if (network) return network.state.heroes[player].score;
-  let points = adjustments[player];
-  for (const award of awards.values()) {
-    if (award.players.includes(player)) points += award.points;
-  }
-  return points;
-}
 function portrait(player) {
-  return `<span class="portrait portrait-${player}" role="img" aria-label="${animals[player]}"></span>`;
+  return `<span class="portrait portrait-${player}" role="img" aria-label="${state.heroes[player].name}"></span>`;
 }
 function scoreStep(player, increase) {
   const id = increase ? 'score-up' : 'score-down';
-  const label = animals[player] + (increase ? ', добавить 100 очков' : ', вычесть 100 очков');
-  return `<button type="button" data-action="${id}" data-tid="${id}-${player}" data-player="${player}" aria-label="${label}" title="${label}"></button>`;
+  return `<button type="button" data-action="${id}" data-tid="${id}-${player}" data-player="${player}"></button>`;
 }
 function createScoreStrip() {
-  players.innerHTML = animals.map((_, i) => `<li>
+  players.innerHTML = state.heroes.map((_, i) => `<li>
     <div class="player-total">
       ${portrait(i)}
+      ${online ? '<span class="player-nickname"></span>' : ''}
       <strong class="score-number" aria-live="polite"></strong>
     </div>
     <div class="score-steps">${scoreStep(i, true)}${scoreStep(i, false)}</div>
   </li>`).join('');
 }
-function refreshScores() {
-  const connected = network ? network.state.heroes.filter(hero => hero.taken).length : animals.length;
+function refreshScores(entering = false) {
+  const screen = gameScreen(state);
+  const connected = state.heroes.filter(hero => hero.taken).length;
+  const showNames = online && state.heroes.some(hero => hero.nickname);
   players.hidden = screen !== 'board' || !connected;
-  if (network) players.style.setProperty('--connected-count', connected);
-  animals.forEach((animal, i) => {
+  players.classList.toggle('with-names', showNames);
+  players.style.setProperty('--connected-count', connected);
+  state.heroes.forEach(({ name, nickname, taken, score }, i) => {
     const item = players.children[i];
-    if (network) {
-      item.hidden = !network.state.heroes[i].taken;
-      item.classList.toggle('connected', network.state.heroes[i].taken);
-    }
+    item.hidden = !taken;
+    item.classList.toggle('connected', online && taken);
     const number = item.querySelector('.score-number');
-    const value = String(score(i));
-    if (number.textContent !== value) {
-      number.textContent = value;
-      number.setAttribute('aria-label', animal + ', очки: ' + value);
+    const value = String(score);
+    if (number.textContent !== value) number.textContent = value;
+    const displayName = nickname || name;
+    const label = displayName + ', очки: ' + value;
+    if (number.getAttribute('aria-label') === label) return;
+    number.setAttribute('aria-label', label);
+    if (online) {
+      const caption = item.querySelector('.player-nickname');
+      caption.textContent = displayName;
+      caption.title = displayName;
+    }
+    for (const button of item.querySelectorAll('.score-steps button')) {
+      const verb = button.dataset.action === 'score-up' ? 'добавить' : 'вычесть';
+      button.title = displayName + ', ' + verb + ' 100 очков';
+      button.setAttribute('aria-label', button.title);
     }
   });
   if (screen === 'card') updateReview();
-  if (screen === 'finish') {
-    const scores = animals.map((_, i) => score(i));
-    const active = scores.map((_,i)=>i).filter(i=>!network || network.state.heroes[i].taken || scores[i]!==0);
-    const highest = active.length ? Math.max(...active.map(i=>scores[i])) : 0;
-    const winners = active.filter(i=>scores[i]===highest).map(portrait);
-    content.querySelector('.intro').innerHTML = winners.length === active.length && winners.length !== 1
-      ? 'У всех поровну · ' + highest
-      : `Лучшая сумма очков · ${highest}<span class="winners">${winners.join('')}</span>`;
-  }
+  if (state.standings) renderStandings(content, state, entering);
 }
 
 function openReview() {
@@ -144,8 +121,8 @@ function openReview() {
   dialog.className = 'review';
   dialog.setAttribute('aria-labelledby','review-title');
   dialog.innerHTML = `<form method="dialog"><button class="plain" aria-label="Закрыть" data-tid="close-review">×</button></form>
-    <h2 id="review-title">${network ? 'Ответы игроков' : 'Начислить баллы'}</h2>
-    ${network ? `<p class="review-key">${escapeHtml(currentCard().answer)}</p>` : ''}
+    <h2 id="review-title">${online ? 'Ответы игроков' : 'Начислить баллы'}</h2>
+    ${online ? `<p class="review-key">${escapeHtml(state.correct)}</p>` : ''}
     <div id="answers"></div>
     <p class="review-notice" role="status">${escapeHtml(document.querySelector('.host-notice')?.textContent || '')}</p>
     <button class="primary" type="button" data-action="board" data-tid="review-board">К табло →</button>`;
@@ -158,46 +135,35 @@ function openReview() {
 function updateReview() {
   const trigger = content.querySelector('.show-answers');
   if (!trigger) return;
-  const state = network?.state;
-  if (state) trigger.hidden = !state.heroes.some(hero => hero.taken);
+  trigger.hidden = !state.heroes.some(hero => hero.taken);
   const list = content.querySelector('#answers');
   if (!list) return;
-  const card = currentCard();
-  const marked = state ? state.marked : awards.get(card.id)?.players || [];
+  const card = state.question;
+  const marked = state.marked;
   // Обновляем очки на месте, чтобы сохранить прокрутку и фокус на кнопке.
-  animals.forEach((name, i) => {
-    if (state && !state.heroes[i].taken) return;
-    const answer = state?.answers[i];
-    const oral = state && !answer;
+  state.heroes.forEach(({ name, nickname, taken, score }, i) => {
+    if (!taken) return;
+    const answer = state.answers[i];
+    const oral = online && !answer;
     let item = list.querySelector(`[data-player="${i}"]`);
     if (!item) {
       item = document.createElement('article');
       item.dataset.player = i;
       item.className = 'review-card' + (oral ? ' unanswered' : '');
-      item.innerHTML = `<header>${portrait(i)}<h3>${name}</h3><strong></strong></header>
-        ${state ? `<p>${escapeHtml(answer || 'Без ответа')}</p>` : ''}
+      item.innerHTML = `<header>${portrait(i)}<h3></h3><strong></strong></header>
+        ${online ? `<p>${escapeHtml(answer || 'Без ответа')}</p>` : ''}
         <button type="button" class="plain" data-tid="${oral ? 'oral-' + i : 'mark'}" data-action="mark" data-hero="${i}"></button>`;
       list.append(item);
     }
-    item.querySelector('strong').textContent = score(i) + ' очк.';
+    item.querySelector('h3').textContent = nickname || name;
+    item.querySelector('strong').textContent = score + ' очк.';
     const button = item.querySelector('button');
     const selected = marked.includes(i);
     const label = oral ? 'Засчитать устно +' : 'Засчитать +';
     button.setAttribute('aria-pressed', String(selected));
     button.textContent = selected ? '✓ Засчитано · Отменить' : label + card.points;
-    button.setAttribute('aria-label', name + ', ' + button.textContent);
+    button.setAttribute('aria-label', (nickname || name) + ', ' + button.textContent);
   });
-}
-
-function toggleAward(player) {
-  const {id, points} = currentCard();
-  const recipients = new Set(awards.get(id)?.players);
-  if (recipients.has(player)) recipients.delete(player);
-  else recipients.add(player);
-  if (recipients.size) awards.set(id, {players: [...recipients], points});
-  else awards.delete(id);
-  refreshScores();
-  saveGame();
 }
 
 function action(id, label, className = 'primary') {
@@ -206,46 +172,54 @@ function action(id, label, className = 'primary') {
 function arrow(label) {
   return label + '<span class="arrow" aria-hidden="true">→</span>';
 }
-function cover(final) {
-  const total = pack.rounds.reduce((sum, round) => round.topics.reduce((count, topic) => count + topic.cards.length, sum), 0);
-  const headline = final ? 'Игра<em>окончена</em>' : pack.title === 'Почта Деда Мороза' ? 'Новогодняя<em>почта</em>' : escapeHtml(pack.title);
-  if (network && !final) return `<section class="scene cover lobby"><h1>${headline}</h1>
-    <p class="intro lobby-count" aria-live="polite"></p>
-    ${action('start', arrow('Начать игру'))}</section>`;
-  const message = final ? 'Время подвести итоги и поздравить друг друга. С Новым годом!' : network
-    ? 'Выбирайте тему и цену вопроса. Отвечайте вслух или с телефона.'
-    : 'Выбирайте тему и цену вопроса. Отвечайте вслух всей семьёй.';
-  const count = final ? 'Сыграно вопросов: ' + played.size + ' из ' + total : pack.rounds.length + ' раунд' + (pack.rounds.length===1?'':pack.rounds.length<=4?'а':'ов') + ' &nbsp;·&nbsp; ' + total + ' вопросов';
-  return `<section class="scene cover"><div class="cover-copy">
-    ${final ? '<p class="cover-kicker">Итоги игры</p>' : ''}<h1>${headline}</h1><p class="intro">${message}</p>
-    ${final ? action('restart', arrow('Сыграть ещё раз')) : action(network ? 'start' : 'board', arrow('Начать игру'))}
-    <p class="meta">${count}</p></div></section>`;
+function questionCount() {
+  return state.rounds.reduce((sum, round) => round.topics.reduce((count, topic) => count + topic.cards.length, sum), 0);
+}
+function cover() {
+  const { title, rounds } = state;
+  const headline = title === 'Почта Деда Мороза' ? 'Новогодняя<em>почта</em>' : escapeHtml(title);
+  const count = rounds.length + ' раунд' + (rounds.length===1?'':rounds.length<=4?'а':'ов') + ' &nbsp;·&nbsp; ' + questionCount() + ' вопросов';
+  return `<section class="scene cover lobby"><h1>${headline}</h1>
+    <p class="intro lobby-count" aria-live="polite">${online ? '' : count}</p>
+    <button type="button" class="primary" data-tid="${online ? 'start' : 'board'}" data-action="start">${arrow('Начать игру')}</button></section>`;
+}
+function results() {
+  const final = state.phase === 'finish';
+  return `<section class="scene results">
+    ${resultsHeading(state)}
+    <div class="standings"></div>
+    ${final ? action('restart', arrow('Сыграть ещё раз')) : action('continue', arrow('Следующий раунд'))}
+    ${final ? `<p class="meta">Сыграно вопросов: ${state.used.length} из ${questionCount()}</p>` : ''}
+  </section>`;
 }
 function board() {
-  const round = pack.rounds[roundIndex];
+  const { roundIndex, rounds } = state;
+  const round = rounds[roundIndex];
+  const played = new Set(state.used);
   const columns = round.topics.reduce((max, topic) => Math.max(max, topic.cards.length), 1);
   const rows = round.topics.map((topic, r) => {
     const cells = topic.cards.map((card, c) => {
       const id = r + '-' + c;
       const done = played.has(card.id);
-      return `<button type="button" class="price${done ? ' played' : ''}" ${network && done ? 'disabled' : ''} data-action="card" data-tid="card-${id}" data-row="${r}" data-col="${c}" aria-label="${escapeHtml(topic.title)}, ${card.points} очков${done ? ', сыграно' : ''}"><span>${card.points}${done ? '<small aria-hidden="true">✓</small>' : ''}</span><i class="tile-art art-${r%3}-${c%3}" aria-hidden="true"></i></button>`;
+      return `<button type="button" class="price${done ? ' played' : ''}" ${online && done ? 'disabled' : ''} data-action="card" data-tid="card-${id}" data-row="${r}" data-col="${c}" aria-label="${escapeHtml(topic.title)}, ${card.points} очков${done ? ', сыграно' : ''}"><span>${card.points}${done ? '<small aria-hidden="true">✓</small>' : ''}</span><i class="tile-art art-${r%4}-${c%4}" aria-hidden="true"></i></button>`;
     }).join('');
     return '<div class="topic">' + escapeHtml(topic.title) + '</div>' + cells;
   }).join('');
-  const last = roundIndex === pack.rounds.length - 1;
+  const last = roundIndex === rounds.length - 1;
   const next = last ? 'finish' : 'next-round';
-  const label = last ? 'Итоги игры' : 'Следующий раунд';
+  const label = last ? 'Итоги игры' : 'Итоги раунда';
   const grid = `<div class="board-grid" style="--columns:${columns}">${rows}</div>`;
-  return `<section class="scene board"><div class="board-head"><p class="plaque">Раунд ${roundIndex + 1} из ${pack.rounds.length}</p>
+  return `<section class="scene board"><div class="board-head"><h1 class="plaque">Раунд ${roundIndex + 1} из ${rounds.length}</h1>
     <button type="button" class="results-icon" data-action="${next}" data-tid="${next}" aria-label="${label}" title="${label}"><span aria-hidden="true">${last ? '🏆' : '→'}</span></button>
-    <h1 class="pack-text">${escapeHtml(round.title)}</h1></div>
+    ${rounds.length > 1 ? `<p class="pack-text">${escapeHtml(round.title)}</p>` : ''}</div>
     ${columns > 3 ? '<div class="board-scroll">' + grid + '</div>' : grid}</section>`;
 }
 function showAttachment(index, questionMedia = false) {
-  const item = questionMedia ? currentCard().questionMedia[index] : currentCard().media[index];
+  const pair = !questionMedia && answerMediaPair(state.media);
+  const item = pair ? pair.audio : (questionMedia ? state.question.media : state.media)[index];
   const stage = content.querySelector(questionMedia ? '.question-media-stage' : '.media-stage');
   stage.querySelector('video,audio')?.pause();
-  const source = assets.url(item.src);
+  const source = assets.url(item.url);
   const label = escapeHtml(item.label);
   for (const button of content.querySelectorAll('.media-choices button')) {
     button.setAttribute('aria-pressed', String(Number(button.dataset.index) === index));
@@ -253,71 +227,54 @@ function showAttachment(index, questionMedia = false) {
   function showError() {
     const message = document.createElement('p');
     message.className = 'media-error';
-    message.textContent = 'Не удалось открыть файл «' + item.src + '».';
+    message.textContent = 'Не удалось открыть файл «' + item.url + '».';
     stage.replaceChildren(message);
   }
   if (!source) { showError(); return; }
-  const markup = {
-    image: `<figure class="media-frame photo-mount"><img alt="${label}"></figure>`,
-    video: `<figure class="media-frame television"><video controls playsinline aria-label="${label}"></video><span class="tuner" aria-hidden="true"></span></figure>`,
-    audio: `<div class="music"><div class="headphones" aria-hidden="true"></div><audio controls aria-label="${label}"></audio></div>`
-  };
-  stage.innerHTML = markup[item.type];
-  const player = stage.querySelector('img,audio,video');
+  const cover = pair && assets.url(pair.image.url);
+  const media = {...item, url:source};
+  if (item.type === 'video') stage.innerHTML = videoPanel(media, escapeHtml);
+  else if (item.type === 'audio') stage.innerHTML = audioPanel(media, escapeHtml, cover && {...pair.image, url:cover});
+  else stage.innerHTML = `<figure class="media-frame photo-mount"><img alt="${label}"></figure>`;
+  const player = stage.querySelector(item.type === 'image' ? 'img' : item.type);
   player.onerror = () => { if (stage.contains(player)) showError(); };
-  if (item.type !== 'image') {
-    player.addEventListener('play', () => quizSound.media(true));
-    player.addEventListener('pause', () => quizSound.media(false));
-    player.addEventListener('ended', () => quizSound.media(false));
-  }
-  quizSound.media(false);
-  player.src = source;
-  if (!questionMedia && item.type !== 'image') player.play().catch(error => {
-    if (player.isConnected && error.name === 'NotAllowedError') notify('Нажмите кнопку воспроизведения.');
-  });
+  quizSound.syncMedia();
+  if (item.type === 'image') player.src = source;
+  else setupQuizMedia(player, true);
 }
 function taskPanel(card, showAnswer) {
-  const hasQuestionMedia = Boolean(card.questionMedia?.length);
-  const items = showAnswer ? card.media : card.questionMedia;
+  const hasQuestionMedia = Boolean(card.media.length);
+  const items = showAnswer ? state.media : card.media;
   const attachment = showAnswer ? 'attachment' : 'question-attachment';
-  const choices = items?.length > 1 ? '<div class="media-choices">' + items.map((item, i) =>
+  const choices = items?.length > 1 && !(showAnswer && answerMediaPair(items)) ? '<div class="media-choices">' + items.map((item, i) =>
     `<button type="button" class="plain" data-action="${attachment}" data-index="${i}" data-tid="${attachment}-${i}">${escapeHtml(item.label)}</button>`
   ).join('') + '</div>' : '';
   const stage = items?.length
     ? `<div class="media-wrap"><div class="media-stage${showAnswer ? '' : ' question-media-stage'}"></div>${choices}</div>` : '';
   return questionPanel(card, {
-    hasQuestionMedia, media: stage, answer: showAnswer ? card.answer : null
+    hasQuestionMedia, media: stage, answer: showAnswer ? state.correct : null
   }, escapeHtml);
 }
 function question(phase) {
-  const topic = pack.rounds[roundIndex].topics[row];
-  const card = topic.cards[col];
+  const card = state.question;
   const panel = taskPanel(card, phase === 'review');
   const controls = phase === 'open' ? action('reveal', 'Показать ответ')
-    : `<button type="button" class="primary show-answers" data-tid="show-answers" data-action="show-answers" aria-haspopup="dialog">${network ? 'Показать ответы игроков' : 'Начислить баллы'}</button>`;
-  return `<section class="scene question"><div class="card-head">${action('board','← К табло','plain')}<span class="plaque">Вопрос за ${card.points}</span><span class="category">${escapeHtml(topic.title)}</span></div>
-    <div class="countdown">${phase === 'open' ? `
-      <span class="countdown-track" aria-hidden="true"><i><quiz-sparkler class="ember"></quiz-sparkler></i></span>
-      <span class="countdown-time" role="timer" aria-label="Время на ответ"></span>
-      <span class="countdown-end" role="status"></span>` : ''}
-    </div>
+    : `<button type="button" class="primary show-answers" data-tid="show-answers" data-action="show-answers" aria-haspopup="dialog">${online ? 'Показать ответы игроков' : 'Начислить баллы'}</button>`;
+  return `<section class="scene question"><div class="card-head">${action('board','← К табло','plain')}<span class="plaque">Вопрос за ${card.points}</span><span class="category">${escapeHtml(card.category)}</span></div>
+    ${phase === 'open' ? '<quiz-countdown role="timer" aria-label="Время на ответ в секундах"></quiz-countdown>' : ''}
     <div class="card-content">
       ${panel}
+      ${phase === 'open' ? '<span class="countdown-end" role="status"></span>' : ''}
       <div class="question-actions">${controls}</div>
     </div></section>`;
 }
-function startCountdown(duration, remainingMs = duration * 1000) {
-  const timer = content.querySelector('.countdown');
-  const time = timer.querySelector('.countdown-time');
-  timer.style.setProperty('--burn-duration', duration + 's');
-  timer.querySelector('i').style.animationDelay = (remainingMs - duration * 1000) + 'ms';
+function startCountdown(duration, remainingMs) {
+  const timer = content.querySelector('quiz-countdown');
   const deadline = Date.now() + remainingMs;
   function tick() {
     const remaining = Math.max(0, deadline - Date.now());
     const seconds = Math.ceil(remaining / 1000);
-    timer.classList.toggle('last-seconds', seconds > 0 && seconds <= 5);
-    timer.style.setProperty('--remaining', seconds / duration);
-    time.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    timer.update(duration, remaining);
     if (seconds > 0) {
       countdownTimeout = setTimeout(tick, remaining - (seconds - 1) * 1000);
     } else {
@@ -327,63 +284,51 @@ function startCountdown(duration, remainingMs = duration * 1000) {
   }
   quizSound.startTimer();
   tick();
+  applyTimerMode();
 }
-function saveGame() {
-  if (network) return;
-  try {
-    sessionStorage.setItem(gameStateKey, JSON.stringify({pack, roundIndex, row, col, screen, played: [...played], awards: [...awards], adjustments, questionDeadline, questionDuration, cardPhase}));
-  } catch { /* Игра продолжится без восстановления после обновления. */ }
-}
-function restoreGame() {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(gameStateKey));
-    if (!saved || !saved.pack?.rounds?.[saved.roundIndex]?.topics || !['cover','board','card','finish'].includes(saved.screen)) return;
-    if (saved.screen === 'card' && !saved.pack.rounds[saved.roundIndex].topics[saved.row]?.cards[saved.col]) return;
-    pack = saved.pack;
-    ({roundIndex, row, col, screen, questionDeadline, questionDuration} = saved);
-    cardPhase = saved.cardPhase === 'review' || saved.revealed ? 'review' : 'open';
-    for (const id of saved.played) played.add(id);
-    for (const [id, award] of saved.awards) {
-      // В старых партиях за вопрос был только один получатель.
-      awards.set(id, {players: award.players ?? [award.player], points: award.points});
-    }
-    saved.adjustments.forEach((value, i) => { if (i < adjustments.length) adjustments[i] = value; });
-    if (screen === 'card' && cardPhase === 'open' && !questionDeadline) {
-      questionDeadline = Date.now() + (questionDuration || questionSeconds) * 1000;
-      saveGame();
-    }
-  } catch { /* Повреждённое сохранение не мешает начать новую игру. */ }
-}
-function restart() {
-  played.clear();
-  awards.clear();
-  adjustments.fill(0);
-  roundIndex = row = col = 0;
-  screen = 'board';
-  cardPhase = 'open';
-  saveGame();
+function updateGame(next, files) {
+  const changedPack = !state || state.packId !== next.packId;
+  const changedScene = changedPack || state.phase !== next.phase || state.started !== next.started ||
+    state.roundIndex !== next.roundIndex || state.question?.turn !== next.question?.turn;
+  state = next;
+  if (changedPack) {
+    assets.release();
+    assets = packAssets(files || []);
+    createScoreStrip();
+  }
+  // Ответы и счёт меняются без перезапуска таймера и медиа.
+  if (changedScene) {
+    render();
+    const focus = content.querySelector('.answer:not([hidden]) h2') || content;
+    focus.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  } else refreshScores();
+  if (state.phase === 'open') {
+    const back = content.querySelector('[data-action="board"]');
+    back.disabled = state.question.received > 0;
+    back.title = back.disabled ? 'Уже есть ответы. Сначала покажите правильный ответ.' : 'Вернуться без розыгрыша';
+  }
 }
 function render() {
+  const screen = gameScreen(state);
   clearTimeout(countdownTimeout);
-  quizSound.stopTimer();
   for (const player of content.querySelectorAll('video,audio')) player.pause();
-  quizSound.media(false);
-  const background = pack.rounds[roundIndex].background;
-  if (background && (screen === 'board' || screen === 'card')) {
-    const url = assets.url(background);
-    document.body.style.setProperty('--frame-art', url ? `url("${url}"), url("media/festive-frame-lush.png")` : 'url("media/festive-frame-lush.png")');
-  } else document.body.style.removeProperty('--frame-art');
+  quizSound.syncMedia();
+  const background = state.rounds[state.roundIndex].background;
+  const url = background && (screen === 'board' || screen === 'card') && assets.url(background);
+  document.body.classList.toggle('custom-background', Boolean(url));
+  if (url) document.body.style.setProperty('--frame-art', `url("${url}"), url("media/festive-frame-lush.png?v=soft")`);
+  else document.body.style.removeProperty('--frame-art');
   if (screen === 'board') content.innerHTML = board();
   else if (screen === 'card') {
-    const phase = network ? network.state.phase : cardPhase;
+    const { phase, question: task } = state;
     content.innerHTML = question(phase);
-    content.scrollTop = 0;
     if (content.querySelector('.media-stage')) showAttachment(0, phase === 'open');
-    if (network) network.renderQuestion();
-    else if (phase === 'open') startCountdown(questionDuration || questionSeconds, Math.max(0, questionDeadline - Date.now()));
+    if (phase === 'open') startCountdown(task.duration, Math.max(0, task.deadline - state.now));
   }
-  else content.innerHTML = cover(screen === 'finish');
-  refreshScores();
+  else content.innerHTML = state.standings ? results() : cover();
+  content.scrollTop = 0;
+  refreshScores(true);
 }
 function notify(message) {
   const notice = document.createElement('p');
@@ -392,99 +337,59 @@ function notify(message) {
   notice.textContent = message;
   content.append(notice);
 }
-function toggleSnow(button) {
-  const layer = document.querySelector('#snowfall');
-  if (!layer.childElementCount) {
-    const perSide = Math.max(24, Math.min(84, Math.round(innerWidth / 21)));
-    for (let i = 0; i < perSide * 2; i++) {
-      const flake = document.createElement('i');
-      const edgeOffset = Math.random() * 18;
-      const depth = Math.random();
-      flake.style.left = (i % 2 === 0 ? edgeOffset : 100 - edgeOffset) + '%';
-      flake.style.setProperty('--size', (2 + depth * 4) + 'px');
-      flake.style.setProperty('--drift', (Math.random() * 24 - 12) + 'px');
-      flake.style.opacity = 0.45 + depth * 0.5;
-      const seconds = 16 - depth * 8;
-      flake.style.animationDuration = seconds + 's';
-      flake.style.animationDelay = -(Math.random() * seconds) + 's';
-      layer.append(flake);
-    }
-  }
-  layer.hidden = !layer.hidden;
-  button.setAttribute('aria-pressed', String(!layer.hidden));
-}
 document.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const next = button.dataset.action;
   if (next === 'show-answers') { openReview(); return; }
-  if (network && !['snow','fullscreen','attachment','question-attachment','music','sound'].includes(next)) {
-    await network.click(next, button);
+  if (next === 'attachment' || next === 'question-attachment') {
+    showAttachment(Number(button.dataset.index), next === 'question-attachment');
     return;
   }
-  if (next === 'mark') { toggleAward(Number(button.dataset.hero)); return; }
-  if (next === 'score-up' || next === 'score-down') {
-    adjustments[Number(button.dataset.player)] += next === 'score-up' ? 100 : -100;
-    refreshScores();
-    saveGame();
+  if (next === 'invite' || next === 'copy') {
+    await session.invite(next, button);
     return;
   }
-  if (next === 'sound') {
-    quizSound.toggleSound();
-    return;
+  if (!state) return;
+  const data = { round: state.roundIndex, turn: state.question?.turn };
+  switch (next) {
+    case 'card': {
+      const card = state.rounds[state.roundIndex].topics[button.dataset.row].cards[button.dataset.col];
+      Object.assign(data, { action: 'open', id: card.id, seconds: questionSeconds });
+      break;
+    }
+    case 'mark': {
+      const hero = Number(button.dataset.hero);
+      Object.assign(data, { action: 'mark', hero, correct: !state.marked.includes(hero) });
+      break;
+    }
+    case 'score-up': case 'score-down':
+      Object.assign(data, { action: 'adjust', hero: Number(button.dataset.player), delta: next === 'score-up' ? 100 : -100 });
+      break;
+    case 'reveal': data.action = 'lock'; break;
+    case 'next-round': case 'finish': data.action = 'advance'; break;
+    case 'start': case 'board': case 'continue': case 'restart': data.action = next; break;
+    default: return;
   }
-  if (next === 'music') {
-    await quizSound.toggle();
-    return;
-  }
-  if (next === 'snow') {
-    toggleSnow(button);
-    return;
-  }
-  if (next === 'fullscreen') {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch { notify('Полноэкранный режим недоступен в этом окне.'); }
-    return;
-  }
-  if (next === 'card') {
-    row = Number(button.dataset.row);
-    col = Number(button.dataset.col);
-    screen = 'card';
-    cardPhase = 'open';
-    questionDuration = questionSeconds;
-    questionDeadline = Date.now() + questionDuration * 1000;
-  } else if (next === 'reveal') {
-    played.add(currentCard().id);
-    cardPhase = 'review';
-    saveGame();
-    render();
-    content.querySelector('.answer h2').focus({ preventScroll: true });
-    return;
-  } else if (next === 'attachment') {
-    showAttachment(Number(button.dataset.index));
-    return;
-  } else if (next === 'question-attachment') {
-    showAttachment(Number(button.dataset.index), true);
-    return;
-  } else if (next === 'next-round') {
-    roundIndex++;
-    screen = 'board';
-  } else if (next === 'restart') restart();
-  else screen = next;
-  render();
-  saveGame();
-  content.focus({ preventScroll: true });
-  window.scrollTo(0, 0);
+  await session.send(data);
 });
-document.addEventListener('fullscreenchange', () => {
-  const button = document.querySelector('[data-action="fullscreen"]');
-  const label = document.fullscreenElement ? 'Выйти из полного экрана' : 'На весь экран';
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  button.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
-});
-createScoreStrip();
-if (network) network.connect();
-else { restoreGame(); render(); }
+// Обычные скрипты работают и при открытии index.html с диска через file://.
+async function startQuiz() {
+  const scripts = online ? ['host.js'] : ['quiz-demo.js', 'quiz-game.js', 'quiz-local.js'];
+  if (online) {
+    const style = document.createElement('link');
+    style.rel = 'stylesheet';
+    style.href = 'host.css';
+    document.head.append(style);
+  }
+  await Promise.all(scripts.map(src => new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Не удалось загрузить ' + src));
+    document.head.append(script);
+  })));
+  session = online ? createOnlineSession(updateGame) : createLocalSession(updateGame);
+  session.connect(questionSeconds);
+}
+startQuiz().catch(error => notify(error.message));

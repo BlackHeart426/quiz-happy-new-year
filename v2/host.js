@@ -1,11 +1,10 @@
-// Сетевой режим использует сцены и элементы управления из quiz.js.
-globalThis.quizHost = (() => {
+function createOnlineSession(update) {
+  const roomId = location.pathname.split('/')[2];
+  const endpoint = '/api' + location.pathname;
   let state;
   let pending = false;
   let invitation;
   let notice;
-  let remainingUntil;
-  let localPackId;
 
   function connect() {
     invitation = document.createElement('dialog');
@@ -19,7 +18,17 @@ globalThis.quizHost = (() => {
     notice.className = 'host-notice';
     notice.setAttribute('role','status');
     document.body.append(invitation,notice);
-    document.querySelector('[data-tid="settings-invite"]').hidden = false;
+    const inviteButton = document.querySelector('[data-tid="settings-invite"]');
+    inviteButton.hidden = false;
+    const rooms = document.createElement('a');
+    rooms.href = '/rooms';
+    rooms.className = 'rooms-link';
+    rooms.textContent = 'Мои комнаты';
+    inviteButton.after(rooms);
+    if (roomId) {
+      document.title = 'Комната ' + roomId + ' · Квиз';
+      document.querySelector('#settings-title').textContent = 'Комната ' + roomId;
+    }
     poll();
   }
 
@@ -45,63 +54,25 @@ globalThis.quizHost = (() => {
       ? '<details><summary>Другие адреса</summary>'+others.join('')+'</details>' : '');
   }
 
-  function renderQuestion() {
-    const q = state.question;
-    if (state.phase==='open') {
-      startCountdown(q.duration,Math.max(0,remainingUntil-performance.now()));
-      return;
-    }
-  }
-
   function showNotice(text) {
     notice.textContent=text;
     const message=content.querySelector('.review-notice');
     if (message) message.textContent=text;
   }
 
-  function apply(s) {
-    if (state?.packId===s.packId && s.revision<=state.revision) return;
-    const fresh = !state || state.packId!==s.packId || state.phase!==s.phase ||
-      state.started!==s.started || state.roundIndex!==s.roundIndex || state.question?.turn!==s.question?.turn;
-    state=s;
-    if (localPackId && localPackId!==s.packId) {
-      assets.release();
-      assets=packAssets([]);
-      localPackId=null;
-    }
-    if (fresh) {
-      pack={title:s.title,rounds:s.rounds};
-      roundIndex=s.roundIndex;
-      played.clear();
-      for (const id of s.used) played.add(id);
-      screen = s.question ? 'card' : s.started ? s.phase : 'cover';
-      if (s.question) {
-        const topics=pack.rounds[roundIndex].topics;
-        row=topics.findIndex(topic=>topic.cards.some(c=>c.id===s.question.id));
-        col=topics[row].cards.findIndex(c=>c.id===s.question.id);
-        const media=(s.media || []).map(({type,label,url})=>({type,label,src:url}));
-        const questionMedia=(s.question.media || []).map(({type,label,url})=>({type,label,src:url}));
-        Object.assign(currentCard(),s.question,{answer:s.correct || '',media,questionMedia});
-        if (s.phase==='open') remainingUntil=performance.now()+s.question.deadline-s.now;
-      }
-      render();
-      content.focus({preventScroll:true});
-      window.scrollTo(0,0);
-    } else refreshScores();
+  function apply(next, files) {
+    if (state?.packId === next.packId && next.revision <= state.revision) return;
+    state = next;
+    update(state, files);
     updateInvitation();
-    if (s.phase==='open') {
-      const back = content.querySelector('[data-action="board"]');
-      back.disabled = s.question.received>0;
-      back.title = back.disabled ? 'Уже есть ответы. Сначала покажите правильный ответ.' : 'Вернуться без розыгрыша';
-    }
   }
 
   async function request(data) {
-    const response = await fetch('/api/host',{
+    const response = await fetch(endpoint,{
       cache:'no-store', signal:AbortSignal.timeout(8000),
       ...(data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {})
     });
-    if (!response.ok) throw new Error(await response.text());
+    if (!response.ok) throw Object.assign(new Error(await response.text()), {status:response.status});
     return response.json();
   }
 
@@ -111,34 +82,33 @@ globalThis.quizHost = (() => {
       const s=await request();
       if (!pending && previous===state) apply(s);
       if (notice.dataset.offline) { showNotice(''); delete notice.dataset.offline; }
-    } catch {
+    } catch (error) {
+      if (roomId && [403,404].includes(error.status)) {
+        location.replace('/rooms');
+        return;
+      }
       notice.dataset.offline='1';
       showNotice('Связь прервалась. Подключаемся снова…');
     }
     setTimeout(poll,500);
   }
 
-  async function send(data,files) {
+  async function submit(data,files) {
     if (pending || !state) throw new Error('Дождитесь сохранения изменений.');
     pending=true;
     showNotice('');
     const back=content.querySelectorAll('[data-action="board"]');
     for (const button of back) button.disabled=true;
     try {
-      const s=await request({...data,packId:state.packId,round:state.roundIndex,turn:state.question?.turn});
-      if (files) {
-        assets.release();
-        assets=packAssets(files);
-        localPackId=s.packId;
-      }
-      apply(s);
+      const s=await request({...data,packId:state.packId});
+      apply(s, files);
     } finally {
       pending=false;
       for (const button of back) button.disabled=state.phase==='open' && state.question.received>0;
     }
   }
 
-  async function click(id,button) {
+  async function invite(id,button) {
     if (!state) return;
     if (id==='invite') { invitation.showModal(); return; }
     if (id==='copy') {
@@ -149,50 +119,34 @@ globalThis.quizHost = (() => {
       setTimeout(()=>{button.textContent='Скопировать';},2000);
       return;
     }
-    if (pending) return;
-    let data;
-    switch(id) {
-      case 'card': {
-        const card=pack.rounds[roundIndex].topics[button.dataset.row].cards[button.dataset.col];
-        data={action:'open',id:card.id,seconds:questionSeconds};
-        break;
-      }
-      case 'mark': {
-        const hero=Number(button.dataset.hero);
-        data={action:'mark',hero,correct:!state.marked.includes(hero)};
-        break;
-      }
-      case 'score-up': case 'score-down':
-        data={action:'adjust',hero:Number(button.dataset.player),delta:id==='score-up'?100:-100}; break;
-      case 'reveal': data={action:'lock'}; break;
-      case 'next-round': case 'finish': data={action:'advance'}; break;
-      case 'start': case 'board': case 'restart': data={action:id}; break;
-      default: return;
+  }
+
+  async function load(packData, source, files) {
+    const paths=new Set(packData.rounds.flatMap(r=>r.topics.flatMap(t=>t.cards.flatMap(c=>[...c.questionMedia,...c.media].map(m=>m.src)))));
+    const uploaded={};
+    for (const file of files) {
+      const name=file.webkitRelativePath.split('/').slice(1).join('/');
+      if (!paths.has(name)) continue;
+      const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result.split(',')[1]); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(file);});
+      uploaded[name]=encoded;
     }
-    try { await send(data); }
-    catch(error) {
-      showNotice(error instanceof TypeError || error.name==='TimeoutError'
+    for (const name of paths) if (!uploaded[name]) {
+      const response=await fetch('/builtin-asset/'+name.split('/').map(encodeURIComponent).join('/'));
+      if (!response.ok) throw new Error('Не найден медиафайл «'+name+'». Выберите папку пака.');
+      const blob=await response.blob();
+      uploaded[name]=await new Promise((resolve,reject)=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result.split(',')[1]); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(blob);});
+    }
+    await submit({action:'load',source,files:uploaded}, files);
+  }
+
+  async function send(data) {
+    if (pending) return;
+    try { await submit(data); }
+    catch (error) {
+      showNotice(error instanceof TypeError || error.name === 'TimeoutError'
         ? 'Нет подтверждения. Проверьте игру после восстановления связи.' : error.message);
     }
   }
 
-  return {connect,click,renderQuestion,get state(){return state;},
-    load:async(source,files)=>{
-      const packData=parseQuizPack(source);
-      const paths=new Set(packData.rounds.flatMap(r=>r.topics.flatMap(t=>t.cards.flatMap(c=>[...c.questionMedia,...c.media].map(m=>m.src)))));
-      const uploaded={};
-      for (const file of files) {
-        const name=file.webkitRelativePath.split('/').slice(1).join('/');
-        if (!paths.has(name)) continue;
-        const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result.split(',')[1]); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(file);});
-        uploaded[name]=encoded;
-      }
-      for (const name of paths) if (!uploaded[name]) {
-        const response=await fetch('/builtin-asset/'+name.split('/').map(encodeURIComponent).join('/'));
-        if (!response.ok) throw new Error('Не найден медиафайл «'+name+'». Выберите папку пака.');
-        const blob=await response.blob();
-        uploaded[name]=await new Promise((resolve,reject)=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result.split(',')[1]); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(blob);});
-      }
-      await send({action:'load',source,files:uploaded},Array.from(files));
-    }};
-})();
+  return { connect, invite, load, send };
+}

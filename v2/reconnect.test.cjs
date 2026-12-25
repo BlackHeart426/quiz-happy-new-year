@@ -30,8 +30,9 @@ async function setSeconds(host, seconds) {
 async function openBoard(host) {
   await control(host,'start').click();
   await control(host,'card-0-0').waitFor();
-  assert.equal(await host.locator('.price').count(),9);
-  assert.deepEqual(await host.locator('.topic').allTextContents(),['Зимняя почта','Песни по ТЗ','Традиции']);
+  assert.doesNotMatch(await host.locator('.board-head').textContent(), /Новогодняя почта/);
+  assert.deepEqual(await host.locator('.topic').allTextContents(),['Зимняя почта','Песни по ТЗ','Традиции','Зимние забавы']);
+  assert.deepEqual(await host.locator('.price').allTextContents(),Array(4).fill(['100','200','300','400']).flat());
 }
 
 async function startServer(t, password = '') {
@@ -55,13 +56,85 @@ async function startGame(t) {
   const base = await startServer(t);
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
-  const host = await browser.newPage();
+  const context = await browser.newContext();
+  const host = await context.newPage();
   host.setDefaultTimeout(12000);
   await host.goto(base + '/host');
   return { base, browser, host };
 }
 
-test('Праздничный фон доступен на игровом поле', async t => {
+test('Табло 4×4 помещается над счётом без прокрутки и сохраняет отметку последней карточки', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true });
+  await page.goto(require('node:url').pathToFileURL(join(__dirname,'..','index.html')).href);
+  await control(page,'board').click();
+  await startTask(page,'card-3-3');
+  await control(page,'reveal').click();
+  assert.equal(await page.locator('.answer h2').textContent(), 'Кёрлинг');
+  await control(page,'board').click();
+  assert.equal(await control(page,'card-3-3').textContent(), '400✓');
+
+  for (const fullscreen of [false, true]) {
+    if (fullscreen) {
+      await control(page,'fullscreen').click();
+      await page.waitForFunction(() => Boolean(document.fullscreenElement));
+    }
+    for (const [width, height] of [[1512,821], [1233,669], [1280,720], [1920,1080]]) {
+      await page.setViewportSize({width,height});
+      const fits = await page.locator('main, .board-scroll, .board-grid, .price').evaluateAll(elements =>
+        elements.every(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1));
+      assert(fits, `Табло не помещается при ${width}×${height}, полный экран = ${fullscreen}`);
+      const plaque = page.locator('.plaque');
+      const round = await plaque.boundingBox();
+      await startTask(page, 'card-0-0');
+      assert.deepEqual(await plaque.boundingBox(), round, 'Плашка вопроса остаётся на месте раунда');
+      await control(page, 'reveal').click();
+      assert.deepEqual(await plaque.boundingBox(), round, 'Плашка остаётся на месте при показе ответа');
+      await control(page, 'board').click();
+      assert.deepEqual(await plaque.boundingBox(), round, 'Плашка остаётся на месте при возврате на табло');
+    }
+  }
+});
+
+test('В полном экране обложка, табло и вопрос совпадают офлайн и у ведущего с шестью игроками', async t => {
+  const { base, browser, host } = await startGame(t);
+  const offline = await browser.newPage({ offline: true });
+  await offline.goto(require('node:url').pathToFileURL(join(__dirname, '..', 'index.html')).href);
+  await control(host, 'start').waitFor();
+  for (const page of [host, offline]) {
+    await control(page, 'fullscreen').click();
+    await page.waitForFunction(() => Boolean(document.fullscreenElement));
+  }
+  async function compare(selectors) {
+    for (const [width, height] of [[1280, 720], [1512, 982], [1920, 1080]]) {
+      for (const page of [host, offline]) await page.setViewportSize({ width, height });
+      for (const selector of [...selectors, '.scene-controls']) {
+        const expected = await host.locator(selector).boundingBox();
+        assert(expected, selector);
+        assert.deepEqual(await offline.locator(selector).boundingBox(), expected, selector + ' ' + width);
+      }
+    }
+  }
+  await compare(['.cover h1', '.intro', '.cover .primary']);
+  for (let hero = 0; hero < 6; hero++) {
+    const guest = await fetch(base + '/api/play');
+    const cookie = guest.headers.get('set-cookie').split(';')[0];
+    const joined = await fetch(base + '/api/play', {
+      method: 'POST', headers: { origin: base, 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ action: 'join', hero })
+    });
+    assert.equal(joined.status, 200);
+  }
+  await host.getByText('Подключились · 6 из 15').waitFor();
+  await openBoard(host);
+  await control(offline, 'board').click();
+  await compare(['.board-grid', '#players']);
+  for (const page of [host, offline]) await startTask(page, 'card-0-0');
+  await compare(['.card-head', '.question-window', 'quiz-countdown', '.question-actions .primary']);
+});
+
+test('В полном экране праздничная рамка заполняет окно на табло и в вопросе', async t => {
   const { base, host } = await startGame(t);
   await host.setViewportSize({ width: 1200, height: 900 });
   const response = await host.request.get(base + '/media/festive-frame-lush.png');
@@ -77,21 +150,26 @@ test('Праздничный фон доступен на игровом пол�
   assert.match(await host.locator('body').evaluate(el => getComputedStyle(el, '::before').backgroundImage), /festive-frame-lush\.png/);
   await control(host, 'fullscreen').click();
   await host.waitForFunction(() => Boolean(document.fullscreenElement));
-  assert.equal(await host.locator('body').evaluate(el => getComputedStyle(el, '::before').backgroundSize), 'contain');
+  const frameSize = () => host.locator('body').evaluate(el => getComputedStyle(el, '::before').backgroundSize);
+  assert.equal(await frameSize(), '100% 100%');
   const footerPosition = await host.locator('footer').evaluate(el => {
     const bounds = el.getBoundingClientRect();
-    const frameHeight = Math.min(innerHeight, innerWidth * 910 / 1728);
-    return { bottom: bounds.bottom, frameBottom: (innerHeight + frameHeight) / 2,
+    return { bottomGap: (innerHeight - bounds.bottom) / innerHeight,
       center: (bounds.left + bounds.right) / 2, screenCenter: innerWidth / 2,
       before: getComputedStyle(el, '::before').content, after: getComputedStyle(el, '::after').content };
   });
-  assert(footerPosition.bottom < footerPosition.frameBottom, 'Кнопки должны оставаться внутри рамки');
+  assert(footerPosition.bottomGap > 0 && footerPosition.bottomGap < 0.05, 'Кнопки должны оставаться у нижнего края рамки');
   assert(Math.abs(footerPosition.center - footerPosition.screenCenter) < 2, 'Кнопки должны оставаться по центру');
   assert.equal(footerPosition.before, 'none');
   assert.equal(footerPosition.after, 'none');
+  await startTask(host, 'card-0-0');
+  await host.setViewportSize({ width: 1512, height: 956 });
+  assert.equal(await frameSize(), '100% 100%');
+  const header = await host.locator('.card-head').boundingBox();
+  assert(header.y >= host.viewportSize().height * 0.14, 'Заголовок должен быть ниже гирлянды');
   await control(host, 'fullscreen').click();
   await host.waitForFunction(() => !document.fullscreenElement);
-  await startTask(host, 'card-0-0');
+  assert.equal(await frameSize(), 'cover');
   assert.match(await host.locator('body').evaluate(el => getComputedStyle(el, '::before').backgroundImage), /festive-frame-lush\.png/);
 });
 
@@ -107,27 +185,58 @@ test('За HTTPS-прокси ведущий защищён паролем, иг
   for (const path of ['/host', '/api/host']) {
     assert.equal((await fetch(base + path)).status, 401);
   }
-  assert.equal((await fetch(base + '/host', {headers:auth})).status, 200);
-  const guest = await fetch(base + '/api/play');
-  assert.equal((await fetch(base + '/quiz-example.json')).status, 403);
+  const lobby = await fetch(base + '/host', {headers:auth});
+  assert.equal(lobby.status, 200);
+  assert.match(await lobby.text(), /Создать игру/);
+  const create = () => post('/api/rooms', {action:'create'}, auth);
+  assert.equal((await post('/api/rooms', {action:'create'}, {})).status, 401);
+  assert.equal((await post('/api/rooms', {action:'create'}, {...auth,origin:base})).status, 403);
+  const first = await create();
+  assert.match(first.headers.get('set-cookie'), /HttpOnly.*Secure/i);
+  const owner = {...auth, cookie:first.headers.get('set-cookie').split(';')[0]};
+  const {id} = await first.json();
+  const other = await create();
+  const stranger = {...auth, cookie:other.headers.get('set-cookie').split(';')[0]};
+  const otherId = (await other.json()).id;
+  assert.notEqual(id, otherId);
+  const host = '/api/host/' + id;
+  const play = '/api/play/' + id;
+  const get = (url,headers) => fetch(base + url,{headers});
+  assert.equal((await get('/api/host',owner)).status, 404);
+  assert.equal((await get('/api/play')).status, 404);
+  assert.equal((await get('/host/'+id,stranger)).status, 403);
+  assert.equal((await get(host,stranger)).status, 403);
+  assert.equal((await post(host,{action:'start'},stranger)).status, 403);
+  assert.equal((await post('/api/rooms',{action:'close',id},stranger)).status,403);
+  const mine = await (await get('/api/rooms',owner)).json();
+  assert.deepEqual(mine.rooms.map(room=>room.id),[id]);
+  const guest = await get(play);
+  assert.equal((await get('/quiz-example.json')).status, 403);
   assert.match(guest.headers.get('set-cookie'), /; Secure/i);
   const cookie = guest.headers.get('set-cookie').split(';')[0];
   const join = {action:'join', hero:0};
-  assert.equal((await post('/api/play',join,{cookie, origin:base})).status, 403);
-  assert.equal((await post('/api/play',join,{cookie, origin:'https://other.example'})).status, 403);
-  assert.equal((await post('/api/play',join,{cookie})).status, 200);
+  assert.equal((await post(play,join,{cookie, origin:base})).status, 403);
+  assert.equal((await post(play,join,{cookie, origin:'https://other.example'})).status, 403);
+  assert.equal((await post(play,join,{cookie})).status, 200);
   const open = {action:'open', round:0, id:'1-0', seconds:30};
-  assert.equal((await post('/api/host',open,{})).status, 401);
-  const game = await (await post('/api/host',open,auth)).json();
-  assert.deepEqual(game.invites, [origin + '/play']);
+  assert.equal((await post(host,open,{})).status, 401);
+  const game = await (await post(host,open,owner)).json();
+  assert.deepEqual(game.invites, [origin + '/play/' + id]);
   const turn = game.question.turn;
   assert.equal(game.phase,'open');
-  assert(game.question.deadline>game.now);
-  assert.equal((await post('/api/play',{action:'answer',turn,text:'Jingle Bells'},{cookie})).status, 200);
-  const review = await (await post('/api/host',{action:'lock',turn},auth)).json();
+  assert.equal(Math.ceil((game.question.deadline-game.now)/1000),29);
+  assert.equal((await post(play,{action:'answer',turn,text:'Jingle Bells'},{cookie})).status, 200);
+  const review = await (await post(host,{action:'lock',turn},owner)).json();
   assert.equal(review.answers[0], 'Jingle Bells');
-  assert.equal((await fetch(base + review.media[0].url)).status, 401);
-  assert.equal((await fetch(base + review.media[0].url,{headers:auth})).status, 200);
+  const media = review.media[0].url;
+  assert.equal((await get(media)).status, 401);
+  assert.equal((await get(media,stranger)).status, 403);
+  assert.equal((await get(media,owner)).status, 200);
+  assert.equal((await get(media.replace(id,otherId),stranger)).status,403);
+  assert.equal((await post('/api/rooms',{action:'close',id},owner)).status, 200);
+  assert.equal((await get(play)).status, 404);
+  assert.equal((await get(host,owner)).status, 404);
+  assert.equal((await get('/api/host/'+otherId,stranger)).status, 200);
 });
 
 test('Ведущий может продолжить игру, когда игрок отключается и возвращается', async t => {
@@ -241,8 +350,9 @@ test('Личный счёт четырёх игроков совпадает с 
   }));
   await control(host, 'reveal').click();
   const audio = host.locator('.media-stage audio');
-  await audio.waitFor();
-  const playerBox = await audio.boundingBox();
+  const controls = host.locator('.media-stage .track-bar');
+  await controls.waitFor();
+  const playerBox = await controls.boundingBox();
   const original = await audio.elementHandle();
   await showAnswers(host);
   await control(host, 'mark').first().waitFor();
@@ -254,7 +364,7 @@ test('Личный счёт четырёх игроков совпадает с 
   await host.locator('.review-card strong').getByText('100 очк.',{exact:true}).waitFor();
   await host.keyboard.press('Escape');
   await host.locator('.review').waitFor({state:'detached'});
-  assert.deepEqual(await audio.boundingBox(),playerBox);
+  assert.deepEqual(await controls.boundingBox(),playerBox);
   assert(await original.evaluate(el=>el.isConnected));
   await showAnswers(host);
   assert.equal(await mark(0).getAttribute('aria-pressed'),'true');
@@ -314,7 +424,44 @@ test('Повторный вход после потери подтвержден
   await host.getByText('Бубенцы', { exact: true }).waitFor();
 });
 
-test('У ведущего обложка и табло V1, запуск без телефонов и вложения всех трёх типов', async t => {
+test('При подключении игрока окно начисления обновляется онлайн, офлайн остаются шесть героев', async t => {
+  const { base, browser, host } = await startGame(t);
+  const offline = await browser.newPage({ offline: true });
+  const entry = join(__dirname, '..', 'index.html');
+  await offline.goto(require('node:url').pathToFileURL(entry).href);
+  assert.equal(await (await fetch(base + '/host')).text(), require('node:fs').readFileSync(entry, 'utf8'));
+  assert.equal((await fetch(base + '/quiz-demo.js')).status, 404);
+
+  async function joinPlayer(hero) {
+    const player = await browser.newPage();
+    await player.goto(base + '/play');
+    await control(player, 'hero-' + hero).click();
+  }
+  await joinPlayer(0);
+  await host.getByText('Подключились · 1 из 15').waitFor();
+  for (const page of [host, offline]) {
+    await page.getByRole('button', { name: 'Начать игру' }).click();
+    await startTask(page, 'card-0-0');
+    await control(page, 'reveal').click();
+    await showAnswers(page, page === host ? 'Ответы игроков' : 'Начислить баллы');
+    await page.locator('.review-card button').first().click();
+    await page.locator('.review-card button[aria-pressed=true]').waitFor();
+  }
+  assert.equal(await host.locator('.review-card').count(), 1);
+  await joinPlayer(14);
+  await control(host, 'oral-14').waitFor();
+  assert.equal(await host.locator('.review-card').count(), 2);
+  assert.equal(await offline.locator('.review-card').count(), 6);
+  for (const page of [host, offline]) {
+    assert.equal(await page.locator('.review-card strong').first().textContent(), '100 очк.');
+    await control(page, 'review-board').click();
+    await control(page, 'card-0-0').waitFor();
+    assert.equal(await page.locator('#players li:visible').count(), page === host ? 2 : 6);
+    assert.equal(await page.locator('.score-number').first().textContent(), '100');
+  }
+});
+
+test('Обложка и табло ведущего, запуск без телефонов и вложения всех трёх типов', async t => {
   const { base, browser, host } = await startGame(t);
   const offline = await browser.newPage({offline:true});
   await offline.goto(require('node:url').pathToFileURL(join(__dirname,'..','index.html')).href);
@@ -394,6 +541,113 @@ test('У ведущего обложка и табло V1, запуск без �
   assert.deepEqual(errors,[]);
 });
 
+test('На телефоне доступны пять кнопок без настроек, звук и экран меняются только у игрока', async t => {
+  const { base, browser, host } = await startGame(t);
+  const player = await browser.newPage({ hasTouch: true, viewport: { width: 320, height: 568 } });
+  player.setDefaultTimeout(10000);
+  await player.goto(base + '/play');
+  assert.equal(await player.locator('#role .portrait').count(), 0);
+  await control(player, 'hero-11').tap();
+  await player.getByText('Вы в игре').waitFor();
+  const avatar = player.locator('#role .portrait-11');
+  assert(await avatar.isVisible());
+  assert.equal(await player.locator('#role').innerText(), 'Красная панда');
+  const role = await player.locator('#role').boundingBox();
+  const panelBox = await player.locator('.scene-controls').boundingBox();
+  assert(role.x + role.width <= panelBox.x);
+  const buttons = player.locator('.scene-controls button');
+  assert.deepEqual(await buttons.evaluateAll(list => list.map(b => b.dataset.tid)),
+    ['music', 'sound', 'snow', 'frame-timer', 'fullscreen']);
+  assert.equal(await player.locator('#settings, [data-tid=settings]').count(), 0);
+  assert(await buttons.evaluateAll(list => list.every(b => {
+    const box = b.getBoundingClientRect();
+    return box.width >= 36 && box.left >= 0 && box.right <= innerWidth;
+  })));
+  const background = player.locator('#background-music');
+  const volume = control(player, 'music-volume');
+  await control(player, 'music').tap();
+  await player.waitForFunction(() => document.querySelector('#background-music').currentTime > 0);
+  const panel = await player.locator('.volume-panel').boundingBox();
+  assert(panel.x >= 0 && panel.x + panel.width <= 320);
+  await volume.fill('35');
+  assert.equal(await background.evaluate(audio => audio.volume), 0.35);
+  await control(player, 'snow').tap();
+  assert(await player.locator('#snowfall i').first().isVisible());
+  assert(await host.locator('#snowfall').isHidden());
+  assert(await host.locator('#background-music').evaluate(audio => audio.paused));
+  await control(player, 'fullscreen').tap();
+  await player.waitForFunction(() => Boolean(document.fullscreenElement));
+  assert(await host.evaluate(() => !document.fullscreenElement));
+  await control(player, 'fullscreen').tap();
+  await player.waitForFunction(() => !document.fullscreenElement);
+  await control(player, 'snow').tap();
+  assert(await player.locator('#snowfall').isHidden());
+  await control(player, 'sound').tap();
+  assert(await background.evaluate(audio => audio.muted));
+  await openBoard(host);
+  await startTask(host, 'card-2-0');
+  await control(host, 'reveal').click();
+  const video = player.locator('video.question-asset');
+  await player.waitForFunction(() => document.querySelector('video.question-asset')?.currentTime > 0);
+  assert(await video.evaluate(el => el.muted));
+  await control(player, 'sound').tap();
+  assert(await video.evaluate(el => !el.muted));
+  await player.waitForFunction(() => document.querySelector('#background-music').muted);
+  await video.evaluate(el => el.pause());
+  await player.waitForFunction(() => !document.querySelector('#background-music').muted);
+  await control(player, 'music').tap();
+  assert(await background.evaluate(audio => audio.paused));
+  await player.reload();
+  await avatar.waitFor();
+  assert.equal(await volume.inputValue(), '35');
+  assert.equal(await control(host, 'music-volume').inputValue(), '20');
+});
+
+test('Игрок выбирает таймер независимо от ведущего и других игроков, сохраняя время и черновик', async t => {
+  const { base, browser, host } = await startGame(t);
+  // Ведущий и первый игрок используют одно хранилище браузера.
+  const player = await host.context().newPage();
+  const other = await browser.newPage();
+  await player.setViewportSize({ width: 375, height: 667 });
+  for (const [i, page] of [player, other].entries()) {
+    await page.goto(base + '/play');
+    await control(page, 'hero-' + i).click();
+    await page.getByText('Вы в игре').waitFor();
+  }
+  const toggle = control(player, 'frame-timer');
+  const sparks = player.locator('quiz-frame-track .ember');
+  const dial = player.locator('#progress');
+  await toggle.click();
+  await host.reload();
+  await openBoard(host);
+  await startTask(host, 'card-0-0');
+  await sparks.first().waitFor();
+  assert.equal(await sparks.count(), 4);
+  assert(await dial.isHidden());
+  assert(await host.getByRole('timer').isVisible());
+  await other.locator('#progress').waitFor();
+  const answer = control(player, 'answer');
+  await answer.fill('Черновик');
+  const deadline = await dial.evaluate(el => el.deadline);
+  await toggle.click();
+  assert.equal(await sparks.count(), 0);
+  assert(await dial.isVisible());
+  await toggle.click();
+  assert.equal(await dial.evaluate(el => el.deadline), deadline);
+  assert.equal(await answer.inputValue(), 'Черновик');
+  await player.reload();
+  await sparks.first().waitFor();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await answer.inputValue(), 'Черновик');
+  assert(await other.locator('#progress').isVisible());
+  await control(player, 'send-answer').click();
+  await player.getByText('Ответ отправлен').waitFor();
+  assert.equal(await sparks.count(), 4);
+  await control(host, 'reveal').click();
+  await player.locator('.answer h2').waitFor();
+  assert.equal(await sparks.count(), 0);
+});
+
 test('Настройки ведущего меняют набор, раунд и время для подключённого игрока',async t=>{
   const { base,browser,host }=await startGame(t);
   const guest=await browser.newPage();
@@ -414,6 +668,11 @@ test('Настройки ведущего меняют набор, раунд и
   await host.waitForFunction(()=>document.querySelector('audio')?.readyState>=1);
   await control(host,'board').click();
   await control(host,'next-round').click();
+  await guest.getByText('Итоги раунда').waitFor();
+  assert.equal(await guest.locator('.standings tbody tr').count(),1);
+  assert.equal(await guest.locator('.standings .competitor').innerText(),'Сова');
+  await host.reload();
+  await control(host,'continue').click();
   await host.getByText('Зимние традиции').waitFor();
   await startTask(host, 'card-0-0');
   await guest.getByText('Праздничный стол · 250 очков').waitFor();
@@ -426,8 +685,8 @@ test('Настройки ведущего меняют набор, раунд и
   await host.waitForFunction(()=>document.querySelectorAll('.score-number')[3].textContent==='250');
 });
 
-test('В игре могут участвовать 15 разных героев', async t => {
-  const base = await startServer(t);
+test('На табло 15 разных героев и их очки помещаются в один ряд', async t => {
+  const { base, host } = await startGame(t);
   for (let hero = 0; hero < 15; hero++) {
     const first = await fetch(base + '/api/play');
     const cookie = first.headers.get('set-cookie').split(';')[0];
@@ -442,6 +701,49 @@ test('В игре могут участвовать 15 разных героев
   assert.equal(state.heroes.length, 15);
   assert.equal(state.heroes.filter(hero => hero.taken).length, 15);
   assert.equal(state.heroes[14].name, 'Белый медведь');
+
+  await host.getByText('Подключились · 15 из 15').waitFor();
+  await openBoard(host);
+  const strip = host.locator('#players');
+  for (const [width, height] of [[1203, 691], [1512, 982], [1024, 768]]) {
+    await host.setViewportSize({ width, height });
+    const fits = await strip.evaluate(list => {
+      const portraits = [...list.querySelectorAll('.connected .portrait')];
+      const scores = [...list.querySelectorAll('.connected .score-number')];
+      const oneRow = items => items.length === 15 && items.every((item, i) => {
+        const box = item.getBoundingClientRect();
+        return box.width > 0 && box.top === items[0].getBoundingClientRect().top &&
+          (!i || box.left >= items[i - 1].getBoundingClientRect().right);
+      });
+      return oneRow(portraits) && oneRow(scores) && list.scrollWidth <= list.clientWidth &&
+        list.scrollHeight <= list.clientHeight;
+    });
+    assert(fits, `Портреты и очки должны быть видны без прокрутки при ${width}×${height}`);
+  }
+  await strip.locator('li').last().hover();
+  const steps = strip.locator('.score-steps').last();
+  assert.equal(await steps.evaluate(el => getComputedStyle(el).opacity), '1');
+  await control(host, 'score-up-14').click();
+  await strip.getByText('100', { exact: true }).waitFor();
+  assert.equal(await strip.locator('.score-number').last().textContent(), '100');
+
+  await host.setViewportSize({ width: 390, height: 844 });
+  assert(await strip.evaluate(list => list.scrollWidth > list.clientWidth && list.scrollHeight <= list.clientHeight));
+  await strip.locator('li').last().scrollIntoViewIfNeeded();
+  await control(host, 'score-down-14').click();
+  await strip.getByText('100', { exact: true }).waitFor({ state: 'hidden' });
+  await control(host, 'score-up-14').click();
+  await strip.getByText('100', { exact: true }).waitFor();
+  await control(host, 'finish').click();
+  await host.locator('.leader .winner-cup').waitFor();
+  await host.locator('.standings').evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished)));
+  assert.equal(await host.locator('.standings tbody tr').count(), 15);
+  for (const [width,height] of [[320,568], [1024,768], [1280,720]]) {
+    await host.setViewportSize({width,height});
+    const fits = await host.locator('main').evaluate(el =>
+      el.scrollWidth <= el.clientWidth && (innerWidth < 700 || el.scrollHeight <= el.clientHeight));
+    assert(fits, `Итоги для 15 игроков при ${width}×${height}`);
+  }
 });
 
 test('Музыка включается и выключается в обоих режимах, таймер добавляет звуковой сигнал', async t => {
@@ -461,23 +763,32 @@ test('Музыка включается и выключается в обоих 
     assert.equal(await music.getAttribute('aria-pressed'), 'false');
   }
   await control(offline, 'music').click();
-  await setSeconds(offline, '1');
+  await setSeconds(offline, '2');
   await control(offline, 'board').click();
   await startTask(offline, 'card-0-0');
+  assert.equal(await offline.getByRole('timer').innerText(), '1');
   assert(await offline.locator('#timer-clock').evaluate(audio => audio.paused));
   await offline.waitForFunction(() => !document.querySelector('#timer-clock').paused);
   await control(offline, 'reveal').click();
   await control(offline, 'music').click();
 });
 
-test('Онлайн-таймер молчит во время вопроса и подаёт сигнал по окончании времени', async t => {
+test('Онлайн-таймер подаёт звук только на нуле', async t => {
   const { host } = await startGame(t);
-  await setSeconds(host, '2');
+  await setSeconds(host, '3');
   await control(host, 'start').click();
+  await host.evaluate(() => {
+    window.sounds = [];
+    document.addEventListener('playing', event => {
+      window.sounds.push([event.target.id, document.querySelector('.countdown-time')?.textContent]);
+    }, true);
+  });
   await startTask(host, 'card-0-0');
   assert.equal(await host.locator('#timer-sparkler').count(), 0);
+  assert.equal(await host.getByRole('timer').innerText(), '2');
   assert(await host.locator('#timer-clock').evaluate(audio => audio.paused));
-  await host.waitForFunction(() => !document.querySelector('#timer-clock').paused);
+  await host.waitForFunction(() => window.sounds.length > 0);
+  assert.deepEqual(await host.evaluate(() => window.sounds), [['timer-clock', '0']]);
   assert.match(await host.locator('#timer-clock').getAttribute('src'), /timer-end\.wav$/);
   assert.equal(await host.locator('#timer-clock').evaluate(audio => audio.volume), 0.9);
   assert.equal(await host.locator('#timer-clock').evaluate(audio => audio.muted), false);
@@ -492,11 +803,20 @@ test('По окончании времени ответ и вложение ос
   const player = await browser.newPage();
   await player.goto(base + '/play');
   await control(player, 'hero-0').click();
+  await control(player, 'frame-timer').click();
   await setSeconds(host, '2');
   await control(host, 'start').click();
   await startTask(host, 'card-0-1');
+  const frame = await host.locator('.question-window').boundingBox();
   await host.getByText('Время вышло', {exact:true}).waitFor();
+  const stamp = await host.locator('.countdown-end').boundingBox();
+  assert(stamp.width > frame.width / 2, 'Штамп занимает больше половины ширины окна вопроса');
+  assert(Math.abs(stamp.x + stamp.width / 2 - frame.x - frame.width / 2) < 1);
+  assert(Math.abs(stamp.y + stamp.height / 2 - frame.y - frame.height / 2) < 1);
+  assert.deepEqual(await host.locator('.question-window').boundingBox(), frame);
   await player.locator('#answer:disabled').waitFor();
+  assert(await player.getByText('Время вышло', {exact:true}).isVisible());
+  assert.equal(await player.locator('quiz-frame-track').count(), 0);
   for (const page of [host, player]) await page.reload();
   await host.getByText('Время вышло', {exact:true}).waitFor();
   assert.equal(await host.locator('.countdown-end:not(:empty)').count(), 1);
@@ -524,6 +844,7 @@ test('Ведущий восстанавливает демо-вопрос пос
   await control(host,'settings').click();
   await control(host,'quiz-file').setInputFiles(join(__dirname,'..','demo.json'));
   await control(host,'save-settings').click();
+  await host.getByText('Фильм, сериал или игра', {exact:true}).waitFor();
   await startTask(host, 'card-0-0');
   const prompt = await host.locator('.prompt > span').first().textContent();
   await host.route('**/host', async route => {
@@ -619,12 +940,17 @@ test('Медиа загруженного пака доступны игроку
   await host.reload();
   await host.locator('.question-media-stage img').waitFor();
   await control(host,'reveal').click();
-  await player.locator('audio.question-asset').waitFor();
+  await player.locator('.track-play').waitFor();
   state=await (await player.request.get(base+'/api/play')).json();
   assert.equal(state.correct,'Секретный ответ');
   assert.equal((await player.request.get(base+state.media[0].url)).status(),200);
+  const fragment=await player.request.get(base+state.media[0].url,{headers:{Range:'bytes=8-15'}});
+  const bytes=Buffer.from(files['media/a.wav'],'base64');
+  assert.equal(fragment.status(),206);
+  assert.equal(fragment.headers()['content-range'],'bytes 8-15/'+bytes.length);
+  assert.deepEqual(await fragment.body(),bytes.subarray(8,16));
   await player.reload();
-  await player.locator('audio.question-asset').waitFor();
+  await player.locator('.track-play').waitFor();
 });
 
 test('Локальный пак показывает медиа вопроса до ответа и медиа ответа после него', async t => {
@@ -729,4 +1055,234 @@ test('Офлайн старое начисление одному игроку �
   await control(page,'mark').last().click();
   await control(page,'review-board').click();
   assert.deepEqual(await page.locator('#players .score-number').allTextContents(),['100','0','0','0','0','100']);
+});
+
+test('Два ведущих независимо проводят игры с телефонами, сменой пака и повторным входом', async t => {
+  const base = await startServer(t);
+  const browser = await chromium.launch({ channel:'chrome' });
+  t.after(() => browser.close());
+  async function newRoom() {
+    const host = await browser.newPage();
+    host.setDefaultTimeout(8000);
+    await host.goto(base + '/rooms');
+    await host.getByRole('button', {name:'Создать игру'}).click();
+    await control(host,'start').waitFor();
+    const id = host.url().split('/').pop();
+    await control(host,'settings').click();
+    await control(host,'settings-invite').click();
+    const invite = await host.locator('#links a').first().getAttribute('href');
+    assert.equal(new URL(invite).pathname, '/play/' + id);
+    await control(host,'close-invite').click();
+    await host.keyboard.press('Escape');
+    return {host,id,invite};
+  }
+  const [a,b] = await Promise.all([newRoom(),newRoom()]);
+  assert.notEqual(a.id,b.id);
+  const guests = await browser.newContext();
+  async function joinRoom(room) {
+    const page = await guests.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(base + new URL(room.invite).pathname);
+    await control(page,'hero-0').click();
+    await page.getByText('Вы в игре').waitFor();
+    return page;
+  }
+  const [one,two] = await Promise.all([joinRoom(a),joinRoom(b)]);
+  await setSeconds(a.host,'60');
+  await setSeconds(b.host,'90');
+  await control(a.host,'settings').click();
+  await control(a.host,'quiz-file').setInputFiles(join(__dirname,'..','quiz-example.json'));
+  await control(a.host,'save-settings').click();
+  await a.host.getByRole('heading',{name:'Зимние письма'}).waitFor();
+  await control(a.host,'start').click();
+  await openBoard(b.host);
+  await startTask(a.host,'card-0-0');
+  await startTask(b.host,'card-0-0');
+  const current = async page => (await (await page.request.get(base + '/api' + new URL(page.url()).pathname)).json()).question;
+  const [first,second] = await Promise.all([current(one),current(two)]);
+  assert.equal(first.duration,60);
+  assert.equal(second.duration,90);
+  assert.notEqual(first.turn,second.turn);
+  const wrongTurn = await two.request.post(base + '/api/play/' + b.id, {
+    headers:{origin:base}, data:{action:'answer',turn:first.turn,text:'Не тот вопрос'}
+  });
+  assert.equal(wrongTurn.status(),409);
+  await control(one,'answer').fill('Сани');
+  await control(one,'send-answer').click();
+  await one.getByText('Ответ отправлен').waitFor();
+  await control(two,'answer').fill('Письмо');
+  await control(two,'send-answer').click();
+  await two.getByText('Ответ отправлен').waitFor();
+  await control(a.host,'reveal').click();
+  await showAnswers(a.host);
+  assert.equal(await a.host.locator('.review-card p').textContent(),'Сани');
+  await control(a.host,'mark').click();
+  await control(a.host,'review-board').click();
+  await a.host.reload();
+  await one.reload();
+  await one.getByText('Ваш счёт · 100').waitFor();
+  await two.reload();
+  assert.equal(await control(two,'answer').inputValue(),'Письмо');
+  await control(b.host,'reveal').click();
+  await showAnswers(b.host);
+  assert.equal(await b.host.locator('.review-card p').textContent(),'Письмо');
+  assert.equal(await b.host.locator('.review-card strong').textContent(),'0 очк.');
+  await a.host.goto(base+'/rooms');
+  await a.host.getByRole('link',{name:new RegExp(a.id)}).click();
+  await control(a.host,'next-round').click();
+  await one.getByText('Итоги раунда').waitFor();
+  assert.equal(await one.locator('.gain').innerText(),'+100');
+  await control(a.host,'continue').click();
+  await a.host.getByText('Праздничный стол').waitFor();
+  await a.host.goto(base+'/rooms');
+  a.host.once('dialog',dialog=>dialog.accept());
+  await a.host.getByRole('button',{name:/Закрыть комнату/}).click();
+  await one.getByText(/Комната закрыта/).waitFor();
+  await control(b.host,'review-board').click();
+  await two.getByText('Ваш счёт · 0').waitFor();
+});
+
+test('Один ведущий загружает в две комнаты разные паки с одинаковыми именами вложений', async t => {
+  const base = await startServer(t);
+  const lobby = await fetch(base + '/api/rooms');
+  const cookie = lobby.headers.get('set-cookie').split(';')[0];
+  const post = (route,data) => fetch(base + route, {
+    method:'POST', headers:{origin:base,cookie,'content-type':'application/json'}, body:JSON.stringify(data)
+  });
+  async function play(title) {
+    const {id} = await (await post('/api/rooms',{action:'create'})).json();
+    const host = '/api/host/' + id;
+    const image = {type:'image',src:'photo.jpg'};
+    const question = {id:'q',points:100,prompt:title,answer:title,questionMedia:[image],answerMedia:[image]};
+    const source = JSON.stringify({schemaVersion:1,title,rounds:[{title,categories:[{title,questions:[question]}]}]});
+    const files = {'photo.jpg':Buffer.from(title).toString('base64')};
+    assert.equal((await post(host,{action:'load',source,files})).status,200);
+    const open = await (await post(host,{action:'open',round:0,id:'q',seconds:30})).json();
+    assert.equal(open.question.prompt,title);
+    return {id,host,title,turn:open.question.turn,media:open.question.media[0].url};
+  }
+  const [a,b] = await Promise.all([play('Зима'),play('Лето')]);
+  for (const room of [a,b]) {
+    assert.equal(await (await fetch(base + room.media)).text(),room.title);
+  }
+  assert.equal((await fetch(base + a.media.replace(a.id,b.id))).status,403);
+  await post(a.host,{action:'lock',turn:a.turn});
+  const answer = await (await fetch(base + '/api/play/' + a.id)).json();
+  const other = await (await fetch(base + '/api/play/' + b.id)).json();
+  assert.equal(answer.phase,'review');
+  assert.equal(other.phase,'open');
+  assert.equal(other.correct,undefined);
+  await post('/api/rooms',{action:'close',id:a.id});
+  assert.equal((await fetch(base + a.media)).status,404);
+  assert.equal(await (await fetch(base + b.media)).text(),b.title);
+});
+
+test('Офлайн таблица переживает перезагрузку, показывает обгон и делит кубок', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, reducedMotion: 'no-preference' });
+  page.setDefaultTimeout(5000);
+  await page.goto(require('node:url').pathToFileURL(join(__dirname, '..', 'index.html')).href);
+  await control(page, 'settings').click();
+  await control(page, 'quiz-file').setInputFiles(join(__dirname, '..', 'quiz-example.json'));
+  await control(page, 'save-settings').click();
+  async function add(hero) {
+    await page.locator('#players li').nth(hero).hover();
+    await control(page, 'score-up-' + hero).click();
+  }
+  await add(0);
+  await control(page, 'next-round').click();
+  await page.reload();
+  await page.getByText('Итоги раунда').waitFor();
+  assert.equal(await page.locator('.movement, .winner-cup').count(), 0);
+  await control(page, 'continue').click();
+  await page.reload();
+  await add(1);
+  await add(1);
+  await add(5);
+  await add(5);
+  await control(page, 'finish').click();
+  const podium = page.locator('.standings tbody tr');
+  assert(await podium.first().evaluate(el => el.getAnimations().length > 0));
+  await page.locator('.standings').evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished)));
+  assert.deepEqual(await podium.locator('.place').allTextContents(), ['1','1','3','4','4','4']);
+  assert.deepEqual(await podium.locator('.total').allTextContents(), ['200','200','100','0','0','0']);
+  assert.equal(await podium.locator('.winner-cup').count(), 2);
+  assert.equal(await podium.first().locator('.up').innerText(), '▲1');
+  assert.equal(await podium.nth(2).locator('.down').innerText(), '▼2');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await control(page, 'restart').waitFor();
+  assert.equal(await podium.locator('.winner-cup').count(), 2);
+  assert.equal(await page.locator('.standings').evaluate(el => el.getAnimations({subtree:true}).length), 0);
+  await control(page, 'restart').click();
+  await control(page, 'next-round').click();
+  await page.getByText('У всех поровну').waitFor();
+  assert.equal(await podium.locator('.movement, .leader').count(), 0);
+});
+
+test('Игрок меняет только своё имя, сохраняет очки и может вернуть имя героя', async t => {
+  const { base, browser, host } = await startGame(t);
+  const player = await browser.newPage({ viewport: { width: 320, height: 568 } });
+  player.setDefaultTimeout(7000);
+  await player.goto(base + '/play');
+  const rename = name => player.evaluate(async name => {
+    const response = await fetch('/api/play', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'rename', name, hero: 1 })
+    });
+    return response.status;
+  }, name);
+  await control(player, 'hero-0').waitFor();
+  assert.equal(await rename('Ира'), 403);
+  await control(player, 'hero-0').click();
+  const input = control(player, 'player-name');
+  const save = control(player, 'save-name');
+  assert.equal(await input.getAttribute('placeholder'), 'Лиса');
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await rename('а'.repeat(25)), 400);
+  const name = 'Ира <b> & "Я"';
+  await input.fill('  ' + name + '  ');
+  await save.click();
+  await player.locator('#role').getByText(name).waitFor();
+  await player.reload();
+  await input.waitFor();
+  assert.equal(await input.inputValue(), name);
+  assert.equal(await input.getAttribute('placeholder'), 'Лиса');
+  await control(host,'settings').click();
+  await control(host,'quiz-file').setInputFiles(join(__dirname,'..','quiz-example.json'));
+  await control(host,'save-settings').click();
+  await control(host,'start').click();
+  const caption = host.locator('#players .player-nickname').first();
+  await caption.getByText(name).waitFor();
+  assert.equal(await control(host, 'score-up-0').getAttribute('aria-label'), name + ', добавить 100 очков');
+  await startTask(host,'card-0-0');
+  await control(host,'reveal').click();
+  await showAnswers(host);
+  assert.equal(await host.locator('.review-card h3').innerText(), name);
+  await control(host, 'oral-0').click();
+  await host.locator('.review-card strong').getByText('100 очк.').waitFor();
+  await control(host,'review-board').click();
+  await control(host, 'next-round').click();
+  for (const page of [player, host]) {
+    await page.locator('.competitor-name').getByText(name).waitFor();
+    assert.equal(await page.locator('.competitor-name b').count(), 0);
+  }
+  await control(host, 'continue').click();
+  await input.fill('   ');
+  await save.click();
+  await player.locator('#role').getByText('Лиса').waitFor();
+  assert.equal(await input.inputValue(), '');
+  await player.getByText('Ваш счёт · 100').waitFor();
+  await caption.waitFor({ state:'hidden' });
+  assert.equal(await rename('  Саша   М.  '), 200);
+  await caption.getByText('Саша М.').waitFor();
+  const { heroes } = await (await fetch(base + '/api/host')).json();
+  assert.equal(heroes[0].nickname, 'Саша М.');
+  assert.equal(heroes[1].nickname, undefined);
+  await control(host, 'finish').click();
+  await player.locator('.leader .competitor-name').getByText('Саша М.').waitFor();
+  await control(host, 'restart').click();
+  await input.waitFor();
+  assert.equal(await input.inputValue(), 'Саша М.');
 });

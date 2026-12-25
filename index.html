@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="quiz.css?v=pack">
   <script src="sparkler.js" defer></script>
   <script src="quiz-pack.js" defer></script>
-  <script src="quiz-demo.js" defer></script>
-  <script src="quiz-sound.js?v=8" defer></script>
+  <script src="quiz-sound.js?v=10" defer></script>
+  <script src="quiz-results.js" defer></script>
   <script src="quiz.js?v=pack" defer></script>
 </head>
 <body>
@@ -18,16 +18,6 @@
   <footer>
     <ul id="players" aria-label="Счёт участников" hidden></ul>
     <div class="scene-controls">
-      <div class="music-control">
-        <button type="button" data-action="music" data-tid="music" aria-label="Включить музыку" title="Включить музыку" aria-pressed="false"><span aria-hidden="true">♫</span></button>
-        <div class="volume-panel">
-          <label for="music-volume">Громкость музыки <output id="music-volume-value" for="music-volume">20%</output></label>
-          <input id="music-volume" data-tid="music-volume" type="range" min="0" max="100" value="20" aria-label="Громкость музыки">
-        </div>
-      </div>
-      <button type="button" data-action="sound" data-tid="sound" aria-label="Выключить все звуки" title="Выключить все звуки" aria-pressed="false"><span aria-hidden="true">🔊</span></button>
-      <button type="button" data-action="snow" data-tid="snow" aria-label="Снег" title="Снег" aria-pressed="false"><span aria-hidden="true">❄</span></button>
-      <button type="button" data-action="fullscreen" data-tid="fullscreen" aria-label="На весь экран" title="На весь экран" aria-pressed="false"><span aria-hidden="true">⛶</span></button>
       <button type="button" popovertarget="settings" data-tid="settings" aria-label="Настройки" title="Настройки"><span aria-hidden="true">⚙︎</span></button>
     </div>
   </footer>
@@ -37,11 +27,12 @@
     <form id="timer-settings">
       <label for="question-seconds">Время на ответ, сек.</label>
       <input id="question-seconds" data-tid="question-seconds" type="number" inputmode="numeric" min="1" max="600" step="1" value="30" required aria-describedby="timer-help">
-      <small id="timer-help">Для следующих вопросов · от 1 до 600 секунд</small>
+      <small id="timer-help">От 1 до 600 секунд. Первая секунда вычитается сразу.</small>
       <label for="quiz-file">Набор вопросов</label>
       <small id="active-pack"></small>
       <input type="file" id="quiz-file" data-tid="quiz-file" accept=".json,application/json">
       <small><a href="quiz-example.json" download data-tid="pack-example">Скачать пример JSON</a></small>
+      <small><a href="pack-editor.html" target="_blank" rel="noopener" data-tid="pack-editor">Создать или отредактировать пак ↗</a></small>
       <div id="pack-options" hidden>
         <small>Сохранение начнёт новую игру с нулевым счётом.</small>
         <label for="pack-folder">Папка с JSON и медиафайлами</label>

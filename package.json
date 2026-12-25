@@ -1,6 +1,12 @@
 {
   "private": true,
   "scripts": {
+    "build:local": "node build.mjs local",
+    "build:online": "node build.mjs online",
+    "start:local": "npm run build:local && npm run serve:local",
+    "start:online": "npm run build:online && npm start",
+    "serve:local": "node local-server.mjs",
+    "start": "node dist/online/v2/server.mjs dist/online/pack/quiz.json",
     "test": "node --test --test-concurrency=1 v2/*.test.cjs"
   },
   "devDependencies": {

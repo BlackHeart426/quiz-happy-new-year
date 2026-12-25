@@ -1,20 +1,32 @@
-const endpoint = '/api/play';
+const endpoint = '/api' + location.pathname;
 const scene = document.querySelector('#scene');
 const message = document.querySelector('#message');
-document.querySelector('#role').textContent = 'Участник · V2';
+const { applyTimerMode, quizSound } = setupSceneControls(scene, text => { message.textContent = text; }, 'winter-quiz.player-');
+document.querySelector('#role').textContent = 'Участник';
 const html = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const portrait = i => '<span aria-hidden="true" class="portrait portrait-'+i+'"></span>';
 let state, layout, drawn = -1, remainingUntil = 0, submittingTurn = null;
 async function request(data) {
   const options=data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {cache:'no-store'};
   const response = await fetch(endpoint,{...options,signal:AbortSignal.timeout(8000)});
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) throw Object.assign(new Error(await response.text()), {status:response.status});
   return response.json();
 }
-function board() {
-  return '<h2>Вы в игре</h2><p>Когда ведущий откроет вопрос, здесь появится поле для ответа.</p><p class="own-score" aria-live="polite"></p>';
+const nameHint = 'Оставьте поле пустым, чтобы играть под именем героя.';
+function board(s) {
+  const { name, nickname } = s.heroes[s.hero];
+  return `<h2>Вы в игре</h2>
+    <form id="name-form">
+      <label for="player-name">Ваше имя в игре</label>
+      <input id="player-name" data-tid="player-name" name="nickname" autocomplete="nickname"
+        maxlength="24" placeholder="${html(name)}" value="${html(nickname || '')}" aria-describedby="name-hint">
+      <button class="primary" type="submit" data-tid="save-name" disabled>Сохранить</button>
+      <small id="name-hint" role="status">${nameHint}</small>
+    </form>
+    <p>Когда ведущий откроет вопрос, здесь появится поле для ответа.</p>
+    <p class="own-score" aria-live="polite"></p>`;
 }
-const draftKey='quiz-v2-answer-draft';
+const draftKey='quiz-v2-answer-draft' + location.pathname.slice('/play'.length);
 function readDraft(s){
   try {
     const draft=JSON.parse(localStorage.getItem(draftKey));
@@ -28,21 +40,31 @@ function rememberDraft(s,text){
     else localStorage.setItem(draftKey,JSON.stringify({turn:s.question.turn,hero:s.hero,base:s.ownAnswer,text}));
   } catch {}
 }
+function answerTrack(s) {
+  if (s.phase !== 'review') return null;
+  if (s.media?.length === 1 && s.media[0].type === 'audio') return {audio:s.media[0]};
+  return answerMediaPair(s.media);
+}
+
 function card(s) {
   const q=s.question;
   let body='<p class="caption">'+html(q.category)+' · '+q.points+' очков</p>';
+  const track = answerTrack(s);
   function media(items) {
+    if (track) return '<div class="media-stage">'+audioPanel(track.audio, html, track.image)+'</div>';
     return (items || []).map(item=>item.type==='image'
       ? '<figure><img class="question-asset" src="'+html(item.url)+'" alt="'+html(item.label)+'"></figure>'
-      : '<figure><figcaption>'+html(item.label)+'</figcaption><'+item.type+' class="question-asset" controls playsinline preload="metadata" src="'+html(item.url)+'"></'+item.type+'></figure>').join('');
+      : '<figure><figcaption>'+html(item.label)+'</figcaption>'+
+        (item.type==='audio' ? trackControls(item, html) : videoPanel(item, html))+'</figure>').join('');
   }
   const items=s.phase==='review' ? s.media : q.media;
   body+=questionPanel(q,{
     hasQuestionMedia:q.media.length>0,
     media:items.length ? '<div class="media-wrap">'+media(items)+'</div>' : '',
-    answer:s.correct, answerLabel:'Время вышло · Правильный ответ'
+    answer:s.correct, answerLabel:track ? 'Ответ' : 'Время вышло · Правильный ответ'
   },html);
-  if(s.phase==='open') body+='<div id="progress" class="countdown-track" role="progressbar" aria-label="Оставшееся время в секундах" aria-valuemin="0" aria-valuemax="'+q.duration+'"><i aria-hidden="true"><quiz-sparkler class="ember"></quiz-sparkler></i></div>';
+  if(s.phase==='open') body+='<quiz-countdown id="progress" role="progressbar" aria-label="Оставшееся время в секундах" aria-valuemin="0" aria-valuemax="'+q.duration+'"></quiz-countdown>'+
+    '<span class="countdown-end" role="status">Время вышло</span>';
   {
     const open=s.phase==='open';
     const value=open?readDraft(s):s.ownAnswer || '';
@@ -57,12 +79,7 @@ function clock() {
   if(state?.phase!=='open') return;
   const left=Math.max(0,remainingUntil-performance.now());
   const progress=document.querySelector('#progress');
-  if(progress){
-    const duration=state.question.duration;
-    progress.style.setProperty('--remaining',Math.min(1,left/(duration*1000)));
-    progress.setAttribute('aria-valuenow',Math.min(duration,Math.ceil(left/1000)));
-    progress.toggleAttribute('data-expired',left===0);
-  }
+  if(progress) progress.update(state.question.duration,left);
   const input=document.querySelector('#answer');
   if(input){
     input.disabled=left===0;
@@ -87,11 +104,23 @@ function apply(s) {
   layout=key; drawn=s.revision;
   document.querySelector('header h1').textContent=s.title;
   if(fresh) {
+    for (const player of scene.querySelectorAll('audio,video')) player.pause();
     scene.closest('main').scrollTop=0;
     if(phase==='choose') scene.innerHTML='<h2>Выберите героя</h2><div class="choices"></div><p id="return-help" hidden>Уже выбрали героя? Откройте прежнюю ссылку в том же браузере.</p>';
     else if(phase==='board')scene.innerHTML=board(s);
-    else if(phase==='finish')scene.innerHTML='<h2>Итоги игры</h2><p class="own-score" aria-live="polite"></p>';
-    else { scene.innerHTML=card(s); }
+    else if(s.standings)scene.innerHTML=`<div class="results">${resultsHeading(s)}
+      <div class="standings"></div><p class="own-score" aria-live="polite"></p></div>`;
+    else scene.innerHTML=card(s);
+    quizSound.syncMedia();
+    // У игрока видны все вложения. Запускаем один фрагмент, отдавая приоритет видео.
+    const autoplay = scene.querySelector('video') ||
+      ((phase === 'open' || answerTrack(s)) && scene.querySelector('audio'));
+    for (const player of scene.querySelectorAll('audio,video')) {
+      player.onerror = () => {
+        if (player.isConnected) message.textContent = 'Не удалось загрузить ' + (player.tagName==='VIDEO' ? 'видео.' : 'аудиофрагмент.');
+      };
+      setupQuizMedia(player, player === autoplay);
+    }
     message.textContent='';
   }
   if(phase==='choose'){
@@ -105,17 +134,41 @@ function apply(s) {
     rememberDraft(s,input.value);
     document.querySelector('#saved').textContent=input.value.trim()===s.ownAnswer?'Ответ отправлен':'Изменения ещё не отправлены';
   }
-  if(s.hero!==null)document.querySelector('#role').textContent='Ваш герой · '+s.heroes[s.hero].name;
+  const player = s.heroes[s.hero];
+  if(prior?.hero!==s.hero || prior?.heroes[s.hero]?.nickname!==player?.nickname) {
+    document.querySelector('#role').innerHTML = !player ? 'Участник'
+      : portrait(s.hero) + '<span><span class="role-label">' + (player.nickname ? html(player.name) : 'Ваш герой')
+        + ' · </span>' + html(player.nickname || player.name) + '</span>';
+    const input = scene.querySelector('#player-name');
+    if (input && input.form.querySelector('button').disabled) input.value = player.nickname || '';
+  }
+  if(phase!=='choose' && s.standings)renderStandings(scene,s,fresh);
   const ownScore=scene.querySelector('.own-score');
   if(ownScore)ownScore.textContent='Ваш счёт · '+s.heroes[s.hero].score;
   clock();
+  if(fresh && phase==='open')applyTimerMode();
 }
 async function poll() {
   try{apply(await request());if(message.dataset.network){message.textContent='';delete message.dataset.network;}}
-  catch{message.dataset.network='1';message.textContent='Связь прервалась. Подключаемся снова…';}
+  catch(error){
+    if(error.status===404){
+      state=null;
+      scene.innerHTML='<h2>Комната закрыта</h2><p>Попросите ведущего прислать новую ссылку.</p>';
+      message.textContent='';
+      return;
+    }
+    message.dataset.network='1';
+    message.textContent='Связь прервалась. Подключаемся снова…';
+  }
   setTimeout(poll,500);
 }
 scene.addEventListener('input',event=>{
+  if (event.target.id === 'player-name') {
+    const input = event.target;
+    input.form.querySelector('button').disabled = input.value === (state.heroes[state.hero].nickname || '');
+    document.querySelector('#name-hint').textContent = nameHint;
+    return;
+  }
   if(event.target.id!=='answer')return;
   rememberDraft(state,event.target.value);
   document.querySelector('#saved').textContent=event.target.value.trim()===state.ownAnswer && state.ownAnswer ? 'Ответ отправлен' : '';
@@ -125,6 +178,26 @@ scene.addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.target;
   const send=form.querySelector('[type=submit]');
+  if (form.id === 'name-form') {
+    const input = form.elements.nickname;
+    const hint = form.querySelector('#name-hint');
+    if (send.disabled) return;
+    input.readOnly = true;
+    send.disabled = true;
+    hint.textContent = 'Сохраняем…';
+    try {
+      apply(await request({ action: 'rename', name: input.value }));
+      const player = state.heroes[state.hero];
+      input.value = player.nickname || '';
+      hint.textContent = player.nickname ? 'Имя сохранено' : 'Восстановлено имя героя';
+    } catch (error) {
+      send.disabled = false;
+      hint.textContent = error.status ? error.message : 'Не удалось сохранить имя. Попробуйте ещё раз.';
+    } finally {
+      input.readOnly = false;
+    }
+    return;
+  }
   clock();
   if(!send || send.disabled || state.phase!=='open')return;
   const turn=state.question.turn;

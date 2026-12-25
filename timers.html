@@ -25,9 +25,7 @@
     .bulb::before { content: ""; position: absolute; bottom: 96%; left: 5px; width: 7px; height: 9px;
       background: repeating-linear-gradient(#715d44 0 2px,#ad9469 2px 3px); border-radius: 2px }
     .bulb.off { filter: saturate(.2) brightness(.5); opacity: .65; box-shadow: none }
-    .wire { width: 86%; height: 3px; margin: 20px 0; border-radius: 2px; background: #514c47; position: relative }
-    .wire i { display: block; margin-left: auto; width: calc(100% * var(--fraction, 1)); height: 100%; background: #dbc08c; position: relative }
-    .finished .ember { display: none }
+    #sparkler { --dial: 96px }
     .bauble { width: 79px; height: 79px; display: grid; place-items: center; position: relative; border-radius: 50%; transform-origin: 50% -12px;
       background: radial-gradient(ellipse at 28% 20%,#ad4f4d 0%,#843c41 23%,#5e2431 65%,#301a28 100%); box-shadow: inset -3px -4px 8px #20132170 }
     .bauble::before { content: ""; position: absolute; bottom: 100%; background: linear-gradient(90deg,#765c39,#e5c386,#896a3d); width: 17px; height: 8px; border-radius: 3px 3px 1px 1px }
@@ -56,7 +54,7 @@
     </article>
     <article id="sparkler">
       <h2>Бенгальский огонь</h2>
-      <div class="stage"><div class="wire" aria-hidden="true"><i><quiz-sparkler class="ember"></quiz-sparkler></i></div><span class="clock" role="timer">0:30</span></div>
+      <div class="stage"><quiz-countdown role="timer" aria-label="Время в секундах"></quiz-countdown></div>
     </article>
     <article id="bauble">
       <h2>Ёлочный шар</h2>
@@ -72,7 +70,7 @@
 </template>
 <script>
   function prepareTimer(card) {
-    const clock = card.querySelector('.clock');
+    const clock = card.querySelector('[role="timer"]');
     const lights = card.querySelectorAll('.bulb');
     const stamp = document.createElement('span');
     stamp.className = 'countdown-end';
@@ -88,29 +86,30 @@
       const seconds = Math.ceil(left / 1000);
       card.style.setProperty('--fraction', left / 30000);
       if (seconds !== previousSecond) {
-        clock.textContent = '0:' + String(seconds).padStart(2, '0');
+        if (clock.matches('quiz-countdown')) clock.update(30, left);
+        else clock.textContent = '0:' + String(seconds).padStart(2, '0');
         lights.forEach((light, i) => light.classList.toggle('off', i >= Math.ceil(seconds / 5)));
         card.classList.toggle('late', seconds > 0 && seconds <= 5);
         previousSecond = seconds;
       }
       if (left > 0) frame = requestAnimationFrame(draw);
       else {
-        card.classList.add('finished');
         stamp.textContent = 'Время вышло';
       }
     }
     function start(seconds) {
       cancelAnimationFrame(frame);
-      card.classList.remove('finished');
+      clock.reset?.();
+      previousSecond = undefined;
       stamp.textContent = '';
       deadline = performance.now() + seconds * 1000;
       draw();
     }
-    card.querySelector('[data-tid="start"]').onclick = () => start(30);
+    card.querySelector('[data-tid="start"]').onclick = () => start(29);
     card.querySelector('[data-tid="last-five"]').onclick = () => start(5);
-    start(30);
+    start(29);
   }
-  document.querySelectorAll('article').forEach(prepareTimer);
+  document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('article').forEach(prepareTimer));
 </script>
 </body>
 </html>

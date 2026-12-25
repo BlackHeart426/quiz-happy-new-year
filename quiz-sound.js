@@ -1,16 +1,14 @@
-const quizSound = (() => {
+function setupQuizSound(container, notify, volumeKey) {
   const button = document.querySelector('[data-action="music"]');
   const music = document.querySelector('#background-music');
   const soundButton = document.querySelector('[data-action="sound"]');
   const musicControl = document.querySelector('.music-control');
   const volume = document.querySelector('#music-volume');
   const volumeValue = document.querySelector('#music-volume-value');
-  const volumeKey = 'winter-quiz.music-volume';
   const clock = document.querySelector('#timer-clock');
   let playing = false;
   let timerFinished = false;
   let muted = false;
-  let mediaPlaying = false;
 
   try {
     const savedVolume = localStorage.getItem(volumeKey);
@@ -62,34 +60,36 @@ const quizSound = (() => {
     if (clock) { clock.pause(); clock.currentTime = 0; }
   }
 
-  function stopTimer() {}
-
   function finishTimer() {
-    stopTimer();
     if (timerFinished) return;
     timerFinished = true;
     if (clock) { clock.currentTime = 0; clock.play().catch(() => {}); }
   }
 
-  function updateMute() {
-    music.muted = muted || mediaPlaying;
+  function syncMusic() {
+    const players = [...container.querySelectorAll('audio, video')];
+    music.muted = muted || players.some(player => !player.paused && !player.ended);
+  }
+
+  function syncMedia() {
+    syncMusic();
     if (clock) clock.muted = muted;
-    document.querySelectorAll('#content audio, #content video').forEach(player => { player.muted = muted; });
+    for (const player of container.querySelectorAll('audio, video')) player.muted = muted;
   }
 
   function toggleSound() {
     muted = !muted;
-    updateMute();
+    syncMedia();
     soundButton.setAttribute('aria-pressed', String(muted));
     soundButton.title = muted ? 'Включить все звуки' : 'Выключить все звуки';
     soundButton.setAttribute('aria-label', soundButton.title);
     soundButton.firstElementChild.textContent = muted ? '🔇' : '🔊';
   }
 
-  function media(active) {
-    mediaPlaying = active;
-    updateMute();
+  button.addEventListener('click', toggle);
+  soundButton.addEventListener('click', toggleSound);
+  for (const event of ['play', 'pause', 'ended']) {
+    container.addEventListener(event, syncMusic, true);
   }
-
-  return { toggle, toggleSound, startTimer, stopTimer, finishTimer, media };
-})();
+  return { startTimer, finishTimer, syncMedia };
+}

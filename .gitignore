@@ -1,5 +1,10 @@
 .DS_Store
 node_modules/
+/dist/
+/novogodniy-kviz/Исходники/*.mp3
+/novogodniy-kviz/Исходники/*.m4a
+/novogodniy-kviz/Исходники/*.mp4
+/novogodniy-kviz/Исходники/*.mov
 .env
 .env.*
 !.env.example
