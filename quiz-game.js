@@ -171,9 +171,12 @@ globalThis.QuizGame = class QuizGame {
   // Игроку передаём только его ответ. Решение доступно после раскрытия.
   snapshot({ host, hero = null, imported = false, roomSuffix = '' }) {
     const { pack, phase, current, roundIndex, duration, heroes } = this;
-    const media = (items = [], route) => items.map(({ type, label, src }, i) => ({
-      type, label, url: this.online ? '/' + route + roomSuffix + '/' + current.turn + '/' + i : src
-    }));
+    const media = (items = [], route) => items.map(({ type, label, src }, i) => {
+      const url = this.online ? '/' + route + roomSuffix + '/' + current.turn + '/' + i : src;
+      return current.previews?.has(src)
+        ? { type, label, url: url + '?preview=1', originalUrl: url }
+        : { type, label, url };
+    });
     const question = current && {
       turn: current.turn, category: current.category, points: current.card.points,
       prompt: current.card.prompt, title: current.card.title, duration, deadline: current.deadline,

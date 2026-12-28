@@ -74,7 +74,11 @@ footer button:hover, footer button:focus-visible, .scene-controls button:is(:hov
 @media (max-width: 600px) {
   #players[hidden] + .scene-controls .volume-panel { left: 0; right: auto }
 }
-.music-control:is(:hover, :focus-within, .volume-open) .volume-panel { visibility: visible; opacity: 1 }
+.music-control:is(:has(:focus-visible), .volume-open) .volume-panel { visibility: visible; opacity: 1 }
+/* На телефоне появление панели при имитации наведения может отменить первый click. */
+@media (hover: hover) and (pointer: fine) {
+  .music-control:hover .volume-panel { visibility: visible; opacity: 1 }
+}
 .volume-panel label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; white-space: nowrap }
 .volume-panel output { color: var(--gold); font-variant-numeric: tabular-nums }
 .volume-panel input { display: block; width: 100%; margin: 10px 0 0; accent-color: var(--gold); cursor: pointer }

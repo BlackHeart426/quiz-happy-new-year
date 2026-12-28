@@ -24,6 +24,7 @@ function fixture(t) {
       mkdirSync(join(dir,'media'));
       copyFileSync(join(root,'media/winter-post.jpg'), join(dir,'media/photo.jpg'));
       card.questionMedia = [{type:'image',src:'media/photo.jpg'}];
+      card.answerMedia = card.questionMedia;
     }
     const pack = { schemaVersion:1, title, rounds:[{title:'Раунд', categories:[{title, questions:[card]}]}] };
     writeFileSync(join(dir,'quiz.json'),JSON.stringify(pack));
@@ -55,6 +56,10 @@ test('Встроенные паки переключаются с диска и 
   await host.getByRole('button',{name:'Создать игру'}).click();
   await host.waitForURL(base+'/host/*');
   const player = await browser.newPage();
+  const photos = [];
+  player.on('request', request => {
+    if (request.url().includes('-attachment/')) photos.push(request.url());
+  });
   await player.goto(host.url().replace('/host/','/play/'));
   await player.locator('[data-tid=hero-0]').click();
 
@@ -86,9 +91,28 @@ test('Встроенные паки переключаются с диска и 
       assert.equal(state.hero,0);
       assert.equal(state.packList,undefined);
       assert.equal(state.correct,undefined);
+      const [photo] = state.question.media;
+      assert.deepEqual(photos, [base + photo.url]);
+      const preview = await fetch(base + photo.url);
+      assert.equal(preview.headers.get('content-type'), 'image/webp');
+      assert.match(preview.headers.get('cache-control'), /private/);
+      const originalBytes = readFileSync(join(root,'media/winter-post.jpg'));
+      assert((await preview.arrayBuffer()).byteLength < originalBytes.length / 2);
+      for (const url of [photo.url, photo.originalUrl]) {
+        assert.equal((await fetch(base + url.replace('question-attachment','revealed-attachment'))).status, 403);
+      }
+      await player.locator('.question-window .photo-open').click();
+      await player.waitForFunction(() => document.querySelector('#photo-viewer img')?.naturalWidth > 960);
+      assert.equal(photos.at(-1), base + photo.originalUrl);
+      assert.deepEqual(Buffer.from(await (await fetch(base + photo.originalUrl)).arrayBuffer()), originalBytes);
+      await player.keyboard.press('Escape');
       assert.equal((await (await fetch(base+'/api/host')).json()).title,original);
     }
     await click('reveal');
+    if (page === host) {
+      await player.waitForFunction(() => document.querySelector('.answer img')?.naturalWidth > 0);
+      assert.match(photos.at(-1), /\/revealed-attachment\/.*\?preview=1$/);
+    }
     assert.equal(await page.locator('.answer h2').textContent(),copy);
     await click('board');
     await click('settings');

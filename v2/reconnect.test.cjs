@@ -614,7 +614,142 @@ test('Обложка и табло ведущего, запуск без тел�
   assert.deepEqual(errors,[]);
 });
 
-test('На телефоне доступны пять кнопок без настроек, звук и экран меняются только у игрока', async t => {
+test('На маленьком телефоне выбор героя, вопрос, подтверждение и ответ с фото видны без прокрутки', async t => {
+  const { base, browser, host } = await startGame(t);
+  const player = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 } });
+  async function checkFit(selectors) {
+    const overflow = await player.locator('main, ' + selectors).evaluateAll(elements => elements
+      .filter(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+      .map(el => el.id || el.className || el.tagName));
+    assert.deepEqual(overflow, []);
+  }
+  await player.goto(base + '/play');
+  await control(player, 'hero-14').waitFor();
+  await checkFit('.choices, .hero');
+  await control(player, 'hero-14').tap();
+  await player.getByText('Вы в игре').waitFor();
+  await openBoard(host);
+  await player.locator('#round-board').waitFor();
+  await checkFit('#round-board, #name-form');
+  await startTask(host, 'card-0-1');
+  await control(player, 'answer').tap();
+  await player.setViewportSize({ width: 320, height: 290 });
+  await control(player, 'answer').fill('Открытка');
+  await player.waitForFunction(() => {
+    const form = document.querySelector('#answer-form').getBoundingClientRect();
+    return form.top >= 0 && form.bottom <= innerHeight + 1;
+  }, null, { timeout: 3000 });
+  await player.setViewportSize({ width: 320, height: 568 });
+  await control(player, 'send-answer').tap();
+  await player.getByText('Ответ отправлен').waitFor();
+  await checkFit('.question-intro, .prompt, #answer-form');
+  await control(host, 'reveal').click();
+  await player.waitForFunction(() => document.querySelector('.answer img')?.naturalWidth > 0);
+  await checkFit('.answer, .media-wrap, #answer-form');
+});
+
+test('На телефоне фото вопроса и ответа увеличивается без потери черновика', async t => {
+  const { base, browser, host } = await startGame(t);
+  const image = { type: 'image', src: 'photo.jpg', label: 'Открытка' };
+  const question = { id: 'photo', points: 100, prompt: 'Что на фото?', answer: 'Дом',
+    questionMedia: [image], answerMedia: [image] };
+  const source = JSON.stringify({ schemaVersion: 1, title: 'Фото', rounds: [
+    { title: 'Зима', categories: [{ title: 'Почта', questions: [question] }] }
+  ] });
+  const files = { 'photo.jpg': require('node:fs').readFileSync(join(__dirname,'../media/winter-post.jpg')).toString('base64') };
+  const load = await host.request.post(base + '/api/host', {
+    headers: { origin: base }, data: { action: 'load', source, files }
+  });
+  assert.equal(load.status(), 200);
+  await host.reload();
+  const player = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+  player.setDefaultTimeout(6000);
+  await player.goto(base + '/play');
+  await control(player, 'hero-0').tap();
+  await player.getByText('Вы в игре').waitFor();
+  await control(host, 'start').click();
+  await startTask(host, 'card-0-0');
+  const photo = player.locator('#scene img.question-asset');
+  const viewer = player.getByRole('dialog', { name: 'Просмотр фото' });
+  async function checkFrame() {
+    await photo.evaluate(img => img.decode());
+    const frame = await player.locator('#scene .photo-open.photo-mount').boundingBox();
+    const image = await photo.boundingBox();
+    assert(frame.width > image.width && frame.width - image.width <= 16);
+    assert(frame.height > image.height && frame.height - image.height <= 20);
+  }
+  await control(player, 'answer').fill('Черновик');
+  await checkFrame();
+  await photo.tap();
+  await viewer.waitFor();
+  const enlarged = viewer.locator('img');
+  const preview = await photo.getAttribute('src');
+  assert.match(preview, /\?preview=1$/);
+  await player.waitForFunction(() => document.querySelector('#photo-viewer img')?.naturalWidth > 960);
+  assert.equal(await enlarged.getAttribute('src'), preview.split('?')[0]);
+  const fit = await enlarged.boundingBox();
+  assert(fit.width > (await photo.boundingBox()).width);
+  await viewer.getByRole('button', { name: 'Увеличить вдвое' }).tap();
+  assert(Math.abs((await enlarged.boundingBox()).width - fit.width * 2) < 1);
+  await viewer.getByRole('button', { name: 'Закрыть' }).tap();
+  await viewer.waitFor({ state: 'hidden' });
+  assert.equal(await control(player, 'answer').inputValue(), 'Черновик');
+  await photo.tap();
+  await viewer.waitFor();
+  await control(host, 'reveal').click();
+  await player.locator('.answer img').waitFor();
+  await viewer.waitFor({ state: 'hidden' });
+  await checkFrame();
+  await photo.tap();
+  await viewer.waitFor();
+  assert.match(await enlarged.getAttribute('src'), /revealed-attachment/);
+  await control(host, 'board').click();
+  await viewer.waitFor({ state: 'hidden' });
+});
+
+test('«Ответить» фокусирует поле и показывает форму над клавиатурой без отправки пустого ответа', async t => {
+  const { base, browser, host } = await startGame(t);
+  const player = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+  const submitted = [];
+  player.on('request', request => {
+    if (request.method() === 'POST' && request.postDataJSON()?.action === 'answer') {
+      submitted.push(request.postDataJSON().text);
+    }
+  });
+  await player.goto(base + '/play');
+  await control(player, 'hero-0').tap();
+  await player.getByText('Вы в игре').waitFor();
+  await openBoard(host);
+  await startTask(host, 'card-0-0');
+  const answer = control(player, 'answer');
+  const button = control(player, 'send-answer');
+  await button.waitFor();
+  assert.equal(await button.innerText(), 'Ответить');
+  await button.tap();
+  assert(await answer.evaluate(input => input === document.activeElement));
+  // Клавиатура перекрывает страницу, размеры окна документа остаются прежними.
+  await player.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 });
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await player.waitForFunction(() => {
+    const form = document.querySelector('#answer-form').getBoundingClientRect();
+    return form.top >= 0 && form.bottom <= visualViewport.height + 1;
+  }, null, { timeout: 3000 });
+  await answer.fill('Снег');
+  assert.equal(await button.innerText(), 'Отправить ответ');
+  assert.deepEqual(submitted, []);
+  await button.tap();
+  await player.getByText('Ответ отправлен').waitFor();
+  assert.deepEqual(submitted, ['Снег']);
+  await player.evaluate(() => {
+    delete visualViewport.height;
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await player.waitForFunction(() => document.body.clientHeight === innerHeight);
+});
+
+test('На телефоне у игрока четыре кнопки без полноэкранного режима и настроек ведущего', async t => {
   const { base, browser, host } = await startGame(t);
   const player = await browser.newPage({ hasTouch: true, viewport: { width: 320, height: 568 } });
   player.setDefaultTimeout(10000);
@@ -628,9 +763,9 @@ test('На телефоне доступны пять кнопок без нас
   const role = await player.locator('#role').boundingBox();
   const panelBox = await player.locator('.scene-controls').boundingBox();
   assert(role.x + role.width <= panelBox.x);
-  const buttons = player.locator('.scene-controls button');
+  const buttons = player.locator('.scene-controls').getByRole('button');
   assert.deepEqual(await buttons.evaluateAll(list => list.map(b => b.dataset.tid)),
-    ['music', 'sound', 'snow', 'frame-timer', 'fullscreen']);
+    ['music', 'sound', 'snow', 'frame-timer']);
   assert.equal(await player.locator('#settings, [data-tid=settings]').count(), 0);
   assert(await buttons.evaluateAll(list => list.every(b => {
     const box = b.getBoundingClientRect();
@@ -638,8 +773,17 @@ test('На телефоне доступны пять кнопок без нас
   })));
   const background = player.locator('#background-music');
   const volume = control(player, 'music-volume');
-  await control(player, 'music').tap();
-  await player.waitForFunction(() => document.querySelector('#background-music').currentTime > 0);
+  const music = control(player, 'music');
+  // Мобильный браузер может имитировать наведение до отправки click.
+  await music.hover();
+  assert(await volume.isHidden(), 'До первого тапа ползунок не перехватывает нажатие');
+  await music.tap();
+  await player.waitForFunction(() => {
+    const audio = document.querySelector('#background-music');
+    return audio.currentTime > 0 && !audio.paused && !audio.muted && audio.volume > 0;
+  });
+  assert(await volume.isVisible());
+  assert.equal(await music.getAttribute('aria-pressed'), 'true');
   const panel = await player.locator('.volume-panel').boundingBox();
   assert(panel.x >= 0 && panel.x + panel.width <= 320);
   await volume.fill('35');
@@ -648,11 +792,9 @@ test('На телефоне доступны пять кнопок без нас
   assert(await player.locator('#snowfall i').first().isVisible());
   assert(await host.locator('#snowfall').isHidden());
   assert(await host.locator('#background-music').evaluate(audio => audio.paused));
-  await control(player, 'fullscreen').tap();
-  await player.waitForFunction(() => Boolean(document.fullscreenElement));
-  assert(await host.evaluate(() => !document.fullscreenElement));
-  await control(player, 'fullscreen').tap();
-  await player.waitForFunction(() => !document.fullscreenElement);
+  await player.setViewportSize({ width: 844, height: 390 });
+  assert(await control(player, 'fullscreen').isHidden());
+  await player.setViewportSize({ width: 320, height: 568 });
   await control(player, 'snow').tap();
   assert(await player.locator('#snowfall').isHidden());
   await control(player, 'sound').tap();
@@ -674,6 +816,17 @@ test('На телефоне доступны пять кнопок без нас
   await avatar.waitFor();
   assert.equal(await volume.inputValue(), '35');
   assert.equal(await control(host, 'music-volume').inputValue(), '20');
+});
+
+test('На компьютере игрок переключает полный экран независимо от ведущего', async t => {
+  const { base, browser, host } = await startGame(t);
+  const player = await browser.newPage();
+  await player.goto(base + '/play');
+  await control(player, 'fullscreen').click();
+  await player.waitForFunction(() => Boolean(document.fullscreenElement));
+  assert(await host.evaluate(() => !document.fullscreenElement));
+  await control(player, 'fullscreen').click();
+  await player.waitForFunction(() => !document.fullscreenElement);
 });
 
 test('Игрок выбирает таймер независимо от ведущего и других игроков, сохраняя время и черновик', async t => {
@@ -931,6 +1084,15 @@ test('По окончании времени ответ и вложение ос
   await player.locator('#answer:disabled').waitFor();
   assert(await player.getByText('Время вышло', {exact:true}).isVisible());
   assert.equal(await player.locator('quiz-frame-track').count(), 0);
+  for (const [width, height] of [[390, 844], [320, 568], [1280, 720]]) {
+    await player.setViewportSize({ width, height });
+    const box = await player.locator('.question-window').boundingBox();
+    const label = await player.locator('.countdown-end').boundingBox();
+    const dx = label.x + label.width / 2 - (box.x + box.width / 2);
+    const dy = label.y + label.height / 2 - (box.y + box.height / 2);
+    assert(Math.abs(dx) < 1 && Math.abs(dy) < 1,
+      `«Время вышло» смещено от центра вопроса при ${width}×${height} на ${dx}, ${dy} пикселей`);
+  }
   for (const page of [host, player]) await page.reload();
   await host.getByText('Время вышло', {exact:true}).waitFor();
   assert.equal(await host.locator('.countdown-end:not(:empty)').count(), 1);

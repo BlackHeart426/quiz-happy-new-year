@@ -57,6 +57,13 @@ test('Один пак с медиа открывается с диска, на �
   await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => assert.fail('Сервер не запустился'))]);
   const base = 'http://127.0.0.1:' + port;
   assert.equal((await fetch(base + '/pack/quiz.json')).status, 404);
+  const frame = base + '/media/festive-frame-lush.png?v=soft';
+  const webp = await fetch(frame, { headers: { Accept: 'image/webp' } });
+  const png = await fetch(frame);
+  assert.equal(webp.headers.get('vary'), 'Accept');
+  assert.equal(webp.headers.get('content-type'), 'image/webp');
+  assert.equal(png.headers.get('content-type'), 'image/png');
+  assert((await webp.arrayBuffer()).byteLength < (await png.arrayBuffer()).byteLength);
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
   const offline = await browser.newPage({ offline: true });

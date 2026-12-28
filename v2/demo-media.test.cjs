@@ -174,6 +174,33 @@ test('Два демонстрационных видео запускаются 
   }
 });
 
+test('На телефоне перемотка клипа доступна под видео в вопросе и ответе', async t=>{
+  const {host,player}=await startDemo(t);
+  const row=categories.findIndex(c=>c.questions[0].id==='silent');
+  await control(host,'card-'+row+'-0').click();
+  for(const revealed of [false,true]){
+    if(revealed) await control(host,'reveal').click();
+    const video=player.locator(revealed ? '.answer video' : 'video');
+    await video.waitFor();
+    await player.waitForFunction(()=>document.querySelector('video')?.readyState>=2);
+    await video.evaluate(v=>v.pause());
+    const seek=player.locator('.track-seek');
+    for(const [width,height] of [[320,568],[390,844],[844,390]]){
+      await player.setViewportSize({width,height});
+      const picture=await video.boundingBox();
+      const panel=await player.locator('.track-controls').boundingBox();
+      const slider=await seek.boundingBox();
+      assert(panel.y>=picture.y+picture.height-1, 'Панель не перекрывает кадр');
+      assert(slider.width>=panel.width*0.85 && slider.height>=32, 'Шкала занимает ширину панели');
+      assert(await player.locator('.media-wrap, .answer:visible, .track-bar').evaluateAll(nodes=>
+        nodes.every(el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1)),
+        'Клип и управление помещаются без внутренней прокрутки');
+      await seek.click({position:{x:slider.width*0.75,y:slider.height/2}});
+      assert(await video.evaluate(v=>Math.abs(v.currentTime/v.duration-0.75)<0.04));
+    }
+  }
+});
+
 test('Автозапуск видео при запрете звука сохраняет возможность включить его вручную', async t=>{
   const {offline}=await startDemo(t);
   await offline.evaluate(()=>{

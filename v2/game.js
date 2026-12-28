@@ -1,6 +1,10 @@
 const endpoint = '/api' + location.pathname;
 const scene = document.querySelector('#scene');
 const message = document.querySelector('#message');
+const photoViewer = document.querySelector('#photo-viewer');
+const photoStage = photoViewer.querySelector('.photo-stage');
+const photoZoom = photoViewer.querySelector('#photo-zoom');
+const mobilePlayer = matchMedia('(max-width: 700px), (pointer: coarse)');
 const { applyTimerMode, quizSound } = setupSceneControls(scene, text => { message.textContent = text; }, 'winter-quiz.player-');
 document.querySelector('#role').textContent = 'Участник';
 const html = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -69,15 +73,38 @@ function answerFeedback(s, value) {
   if (s.ownBonus) return 'Ответ отправлен до подсказки · +' + s.ownBonus + ' за верный ответ';
   return s.ownAnswer ? 'Ответ отправлен' : s.phase === 'open' ? '' : 'Ответ не отправлен';
 }
+function photoButton(item, cover = false) {
+  const image = cover ? '' : '<img class="question-asset" src="'+html(item.url)+'" alt="'+html(item.label)+'">';
+  const original = item.originalUrl ? ' data-original="'+html(item.originalUrl)+'"' : '';
+  return '<button type="button" class="photo-open'+(cover ? '' : ' photo-mount')+'" aria-label="Увеличить фото" aria-haspopup="dialog"'+original+'>'+image+
+    '<svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'+
+    '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg></button>';
+}
+function setPhotoZoom(zoomed) {
+  photoStage.classList.toggle('zoomed', zoomed);
+  photoZoom.textContent = zoomed ? '1×' : '2×';
+  photoZoom.setAttribute('aria-label', zoomed ? 'Показать целиком' : 'Увеличить вдвое');
+  photoStage.scrollLeft = (photoStage.scrollWidth - photoStage.clientWidth) / 2;
+  photoStage.scrollTop = (photoStage.scrollHeight - photoStage.clientHeight) / 2;
+}
+photoViewer.addEventListener('click', event => {
+  if (event.target === photoZoom) setPhotoZoom(!photoStage.classList.contains('zoomed'));
+  else photoViewer.close();
+});
+photoViewer.addEventListener('close', () => {
+  if (!photoViewer.open) photoStage.replaceChildren();
+});
+
 function card(s) {
   const q=s.question;
   let body='<p class="caption">'+html(q.category)+' · '+q.points+' очков</p>';
   const track = answerTrack(s);
   function media(items) {
-    if (track) return '<div class="media-stage">'+audioPanel(track.audio, html, track.image)+'</div>';
+    if (track) return '<div class="media-stage">'+audioPanel(track.audio, html, track.image)+
+      (track.image ? photoButton(track.image, true) : '')+'</div>';
     return (items || []).map(item=>item.type==='image'
-      ? '<figure><img class="question-asset" src="'+html(item.url)+'" alt="'+html(item.label)+'"></figure>'
-      : '<figure><figcaption>'+html(item.label)+'</figcaption>'+
+      ? '<figure>'+photoButton(item)+'</figure>'
+      : '<figure>'+(item.type==='video' && item.label===q.category ? '' : '<figcaption>'+html(item.label)+'</figcaption>')+
         (item.type==='audio' ? trackControls(item, html) : videoPanel(item, html))+'</figure>').join('');
   }
   const items=s.phase==='review' ? s.media : q.media;
@@ -108,8 +135,11 @@ function clock() {
   if(input){
     input.disabled=left===0;
     const send=input.form.querySelector('[type=submit]');
-    send.disabled=input.disabled || submittingTurn===state.question.turn || !input.value.trim() || input.value.trim()===state.ownAnswer;
-    const label=state.ownAnswer?'Отправить исправление':'Отправить ответ';
+    const text=input.value.trim();
+    const startAnswer=mobilePlayer.matches && !text && !state.ownAnswer;
+    send.disabled=input.disabled || submittingTurn===state.question.turn ||
+      (!startAnswer && (!text || text===state.ownAnswer));
+    const label=startAnswer?'Ответить':state.ownAnswer?'Отправить исправление':'Отправить ответ';
     if(send.textContent!==label)send.textContent=label;
   }
 }
@@ -128,6 +158,7 @@ function apply(s) {
   layout=key; drawn=s.revision;
   document.querySelector('header h1').textContent=s.title;
   if(fresh) {
+    if (photoViewer.open) photoViewer.close();
     for (const player of scene.querySelectorAll('audio,video')) player.pause();
     scene.closest('main').scrollTop=0;
     if(phase==='choose') scene.innerHTML='<h2>Выберите героя</h2><div class="choices"></div><p id="return-help" hidden>Уже выбрали героя? Откройте прежнюю ссылку в том же браузере.</p>';
@@ -177,6 +208,7 @@ async function poll() {
   try{apply(await request());if(message.dataset.network){message.textContent='';delete message.dataset.network;}}
   catch(error){
     if(error.status===404){
+      if (photoViewer.open) photoViewer.close();
       state=null;
       scene.innerHTML='<h2>Комната закрыта</h2><p>Попросите ведущего прислать новую ссылку.</p>';
       message.textContent='';
@@ -187,6 +219,19 @@ async function poll() {
   }
   setTimeout(poll,500);
 }
+// На части телефонов клавиатура уменьшает только видимую область страницы.
+function showAnswerForm() {
+  const viewport = window.visualViewport;
+  const overlay = mobilePlayer.matches && viewport?.scale === 1 && viewport.height < innerHeight;
+  document.body.style.setProperty('--visible-height', overlay ? viewport.height + 'px' : '');
+  if (mobilePlayer.matches && document.activeElement?.id === 'answer') {
+    document.activeElement.form.scrollIntoView({ block:'nearest' });
+  }
+}
+window.visualViewport?.addEventListener('resize', showAnswerForm);
+scene.addEventListener('focusin', event => {
+  if (event.target.id === 'answer') showAnswerForm();
+});
 scene.addEventListener('input',event=>{
   if (event.target.id === 'player-name') {
     const input = event.target;
@@ -227,6 +272,10 @@ scene.addEventListener('submit',async event=>{
   if(!send || send.disabled || state.phase!=='open')return;
   const turn=state.question.turn;
   const text=form.elements.answer.value.trim();
+  if (!text) {
+    form.elements.answer.focus();
+    return;
+  }
   const status=form.querySelector('#saved');
   submittingTurn=turn;
   clock();
@@ -247,6 +296,24 @@ scene.addEventListener('submit',async event=>{
   }
 });
 scene.addEventListener('click',async event=>{
+  const openPhoto = event.target.closest('.photo-open');
+  if (openPhoto) {
+    const source = openPhoto.parentElement.querySelector('img');
+    if (!source?.naturalWidth) return;
+    const image = source.cloneNode();
+    image.removeAttribute('class');
+    image.style.setProperty('--ratio', source.naturalWidth / source.naturalHeight);
+    photoStage.replaceChildren(image);
+    photoViewer.showModal();
+    setPhotoZoom(false);
+    if (openPhoto.dataset.original) {
+      // Пока загружается оригинал, уже можно рассматривать уменьшенную копию.
+      const original = image.cloneNode();
+      original.onload = () => image.replaceWith(original);
+      original.src = openPhoto.dataset.original;
+    }
+    return;
+  }
   const b=event.target.closest('button[data-action]');
   if(!b || b.disabled)return;
   if(b.dataset.action!=='join')return;

@@ -12,5 +12,8 @@
   "devDependencies": {
     "jsqr": "1.4.0",
     "playwright-core": "1.66.0"
+  },
+  "dependencies": {
+    "sharp": "0.34.5"
   }
 }

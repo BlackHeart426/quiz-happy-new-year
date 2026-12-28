@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './quiz-pack.js';
 import { projectPacks } from './pack-library.mjs';
+import { createPreview, previewPath } from './v2/image-preview.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const [mode, input] = process.argv.slice(2);
@@ -17,8 +18,19 @@ const common = [
   'index.html', 'quiz.css', 'quiz.js', 'quiz-pack.js', 'quiz-game.js', 'quiz-results.js', 'quiz-sound.js', 'sparkler.js',
   'pack-editor.html', 'pack-editor.css', 'pack-editor.js', 'quiz-example.json', 'media', 'attachments', 'demo-media'
 ];
-const online = ['pack-library.mjs', 'v2/server.mjs', 'v2/static.mjs', 'v2/rooms.html', 'v2/rooms.js', 'v2/host.js', 'v2/host.css', 'v2/vendor/uqr.js', 'v2/game.html', 'v2/game.js', 'v2/game.css', 'quiz-demo.js'];
+const online = ['pack-library.mjs', 'v2/server.mjs', 'v2/static.mjs', 'v2/image-preview.mjs', 'v2/rooms.html', 'v2/rooms.js', 'v2/host.js', 'v2/host.css', 'v2/vendor/uqr.js', 'v2/game.html', 'v2/game.js', 'v2/game.css', 'quiz-demo.js'];
 const files = common.concat(mode === 'local' ? ['quiz-local.js'] : online);
+
+const processed = new Set();
+async function optimizeImage(stage, file, artworkSize) {
+  if (mode !== 'online' || !/\.(jpe?g|png|webp)$/i.test(file)) return;
+  const bytes = await readFile(file);
+  const target = artworkSize ? file + '.webp' : previewPath(stage, bytes);
+  if (processed.has(target)) return;
+  processed.add(target);
+  const preview = await createPreview(bytes, artworkSize);
+  if (preview) await writeFile(target, preview);
+}
 
 async function buildPack(stage, { id, file }, folder) {
   const packFile = path.resolve(file);
@@ -47,6 +59,7 @@ async function buildPack(stage, { id, file }, folder) {
     const to = path.join(stage, folder, name);
     await mkdir(path.dirname(to), { recursive: true });
     await copyFile(from, to);
+    await optimizeImage(stage, to);
   }
   if (mode === 'online') await writeFile(path.join(stage, folder, 'quiz.json'), source);
   console.log(`«${pack.title}» · раундов ${pack.rounds.length} · вложений ${assets.size}`);
@@ -59,6 +72,7 @@ const stage = path.join(temp, mode);
 try {
   const packs = [];
   const manifest = [];
+  if (mode === 'online') await mkdir(path.join(stage, 'previews'), { recursive: true });
   for (const entry of library) {
     const folder = packs.length ? 'packs/' + entry.id : 'pack';
     packs.push(await buildPack(stage, entry, folder));
@@ -74,6 +88,9 @@ try {
     await writeFile(path.join(stage, 'quiz-demo.js'),
       `globalThis.quizPacks = ${JSON.stringify(packs)};\nglobalThis.quizPackVersion = globalThis.quizPacks[0].version;\nglobalThis.demoPack = globalThis.quizPacks[0].pack;\n`);
   } else {
+    for (const name of ['festive-frame-lush.png', 'winter-players.jpg', 'winter-players-extra.png', 'family-art.jpg', 'headphones-art.jpg']) {
+      await optimizeImage(stage, path.join(stage, 'media', name), name === 'festive-frame-lush.png' ? 1600 : 1024);
+    }
     await writeFile(path.join(stage, 'pack-list.json'), JSON.stringify(manifest));
   }
 

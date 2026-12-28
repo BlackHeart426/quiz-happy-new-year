@@ -1,8 +1,9 @@
 import http from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { mediaRange, serveFile, types } from './static.mjs';
+import { createPreview, previewPath } from './image-preview.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectPacks } from '../pack-library.mjs';
@@ -133,12 +134,23 @@ async function body(req, admin) {
   try { const data = JSON.parse(raw); if (data && typeof data === 'object') return data; } catch {}
   check(false,400,'Некорректные данные.');
 }
-async function prepareCard(game,id,{file:packFile, dir:packDir}) {
+async function prepareCard({game, builtin, uploadedFiles}, id) {
   // Пересборка заменяет каталог целиком. Держим вместе текст и вложения текущего вопроса до возврата к табло.
   const topics = game.pack.rounds[game.roundIndex].topics;
   const row = topics.findIndex(topic => topic.cards.some(card => card.id === id));
   const previous = topics[row]?.cards.find(card => card.id === id);
   check(previous, 409, 'Вопрос недоступен.');
+  const previews = new Map();
+  if (uploadedFiles) {
+    // Для загруженного ведущим пака готовим копии один раз на всю комнату до запуска таймера.
+    const images = [...previous.questionMedia, ...previous.media].filter(item => item.type === 'image');
+    for (const src of new Set(images.map(item => item.src))) {
+      const preview = await createPreview(uploadedFiles.get(src));
+      if (preview) previews.set(src, preview);
+    }
+    return {previews};
+  }
+  const {file:packFile, dir:packDir} = builtin;
   let next;
   try { next = globalThis.parseQuizPack(await readFile(packFile, 'utf8')); }
   catch { check(false, 409, 'Не удалось прочитать пак. Проверьте сборку и откройте вопрос ещё раз.'); }
@@ -147,7 +159,7 @@ async function prepareCard(game,id,{file:packFile, dir:packDir}) {
   check(card && topic.title === topics[row].title && card.points === previous.points,
     409, 'Табло изменилось. Для нового состава вопросов нужна новая партия.');
   const files = new Map();
-  for (const {src} of [...card.questionMedia, ...card.media]) {
+  for (const {src, type} of [...card.questionMedia, ...card.media]) {
     if (files.has(src)) continue;
     try {
       const file = await realpath(path.join(packDir, src));
@@ -156,23 +168,26 @@ async function prepareCard(game,id,{file:packFile, dir:packDir}) {
       const bytes = await readFile(file);
       check(bytes.length, 404);
       files.set(src, bytes);
+      if (type === 'image') {
+        const preview = await readFile(previewPath(root, bytes)).catch(() => null);
+        if (preview) previews.set(src, preview);
+      }
     } catch {
       check(false, 409, 'Вложение недоступно. Проверьте файл в редакторе и повторите попытку.');
     }
   }
-  return {card, files};
+  return {card, files, previews};
 }
 
 async function hostAction(room,data) {
   const {game,packId} = room;
   if (data.packId) check(data.packId===packId,409,'Набор вопросов сменился. Обновите страницу.');
-  if (data.action === 'open' && room.builtin?.file) {
+  if (data.action === 'open' && (room.builtin?.file || room.uploadedFiles)) {
     check(game.phase === 'board' && data.round === game.roundIndex, 409, 'Обновите табло.');
-    const {card, files} = await prepareCard(game,data.id,room.builtin);
+    const prepared = await prepareCard(room,data.id);
     check(room.packId === packId, 409, 'Набор вопросов сменился. Обновите страницу.');
     game.act(data);
-    game.current.card = card;
-    game.current.files = files;
+    Object.assign(game.current, prepared);
     return;
   }
   if (data.action !== 'load' && data.action !== 'select-pack') return game.act(data);
@@ -302,8 +317,11 @@ const server = http.createServer(async(req,res)=>{
       check(/^(audio|video|image)\//.test(mime || ''),404,'Недоступный медиафайл.');
       const mediaFiles = uploadedFiles ?? current.files;
       if (mediaFiles) {
-        const data=mediaFiles.get(item.src); check(data,404,'Вложение не найдено.');
-        res.setHeader('Content-Type',mime);
+        const preview = new URLSearchParams(req.url.slice(route.length)).get('preview') === '1'
+          && current.previews?.get(item.src);
+        const data=preview || mediaFiles.get(item.src); check(data,404,'Вложение не найдено.');
+        res.setHeader('Content-Type',preview ? 'image/webp' : mime);
+        if (mime.startsWith('image/')) res.setHeader('Cache-Control','private, max-age=600');
         const range = mediaRange(req, res, data.length);
         const chunk = range ? data.subarray(range.start, range.end + 1) : data;
         res.setHeader('Content-Length',chunk.length);
@@ -316,6 +334,13 @@ const server = http.createServer(async(req,res)=>{
       filename=path.join(root,route.slice(1));
     } else {
       check(files.has(pageRoute),404,'Страница не найдена.'); filename=path.join(root,files.get(pageRoute));
+      if (pageRoute.startsWith('/media/') && /\.(jpg|png)$/.test(filename)) {
+        res.setHeader('Vary','Accept');
+        res.setHeader('Cache-Control','public, max-age=86400');
+        if (req.headers.accept?.includes('image/webp') && await stat(filename+'.webp').catch(() => null)) {
+          filename += '.webp';
+        }
+      }
     }
     await serveFile(req, res, filename);
   } catch(error) {

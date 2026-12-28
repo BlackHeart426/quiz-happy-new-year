@@ -14,6 +14,12 @@ p {line-height:1.5}
 }
 .player-bar button {width:clamp(36px,11vw,44px);height:40px;border-radius:20px}
 .player-bar .volume-panel {top:100%;bottom:auto;left:0;right:auto}
+@media(max-width:700px), (pointer:coarse) {
+  .player-bar [data-action="fullscreen"] { display:none }
+  .player-bar .scene-controls { position:relative }
+  .player-bar .music-control { position:static }
+  .player-bar .volume-panel { left:auto; right:0 }
+}
 @media(max-width:540px) {
   #role .role-label {display:none}
   #role {font-size:clamp(12px,3.6vw,13px);letter-spacing:normal}
@@ -71,9 +77,6 @@ body:has(.question-window) { padding-block:clamp(36px,5.6svh,70px) clamp(30px,4s
 /* Боковые поля оставляют место для искр за краями рамки. */
 main:has(.question-window) {width:100%;padding-block:8px;overflow-wrap:anywhere;--gutter:max(12%, 50% - 430px)}
 main:has(.question-window) > :is(.player-bar, #scene, #message) {padding-inline:var(--gutter)}
-@media(max-width:600px) {
-  main:has(.question-window) {--gutter:5%}
-}
 main:has(.question-window) header {display:none}
 #scene:has(.question-window) {
   --dial: clamp(42px, 7svh, 64px);
@@ -85,19 +88,48 @@ main:has(.question-window) header {display:none}
   min-height:max(2lh, var(--dial)); align-content:center; text-wrap:balance;
 }
 #progress {grid-area:1 / 1; place-self:center end; margin-right:12px}
-#scene .countdown-end {display:none;grid-area:3 / 1;z-index:2;pointer-events:none}
+#scene .countdown-end {display:none;grid-area:3 / 1 / 4 / 2;z-index:2;pointer-events:none}
 #progress.on-frame[data-expired] + .countdown-end {display:block}
 #scene .question-intro {font-size:clamp(16px,min(4.4vw,3vh),24px)}
-@media(max-width:700px) and (max-height:640px) {
-  #scene .question-intro {height:3lh}
-  #scene:has(.answer-cover) #answer-form {min-height:0}
-}
 #scene .media-wrap {container-type:size; overflow:auto}
 #scene figure {height:100%;display:flex;flex-direction:column;align-items:center;justify-content:safe center}
-#scene .media-stage {height:100%}
+#scene .media-stage {position:relative;height:100%}
 #scene figure + figure {margin-top:14px}
 #scene figcaption {margin-bottom:6px;font-size:14px;color:var(--gold)}
-#scene img.question-asset:not(.answer-cover) {display:block;max-width:100%;max-height:100%;border-radius:8px;object-fit:contain}
+.photo-open { cursor:zoom-in }
+.photo-open.photo-mount {
+  --rim:clamp(4px, 4cqh, 7px);
+  --foot:calc(var(--rim) + 4px);
+  --photo-height:calc(100cqh - 6px);
+  max-width:calc(100% - 6px);
+}
+.photo-open svg {
+  position:absolute; right:4px; bottom:4px; padding:6px; border-radius:50%;
+  background:#041427cc; color:var(--cream); border:1px solid #ffda8f80;
+}
+.photo-mount.photo-open svg { top:2px; right:2px; width:26px; height:26px; padding:4px }
+.media-stage > .photo-open { position:absolute; top:0; right:0; width:44px; height:44px; padding:0; border:0; background:none }
+.media-stage:not(:has(.answer-cover)) > .photo-open { display:none }
+#photo-viewer {
+  width:100%; height:100dvh; max-width:none; max-height:none;
+  padding:0; border:0; background:#030c18; color:var(--cream);
+}
+#photo-viewer::backdrop { background:#030c18 }
+.photo-stage {
+  container-type:size; display:flex; width:100%; height:100%; overflow:auto;
+  overscroll-behavior:contain; cursor:zoom-out;
+}
+.photo-stage img {
+  flex:none; margin:auto; width:min(100cqw, 100cqh * var(--ratio)); height:auto;
+  user-select:none; -webkit-user-drag:none;
+}
+.photo-stage.zoomed img { width:min(200cqw, 200cqh * var(--ratio)) }
+.photo-actions {
+  position:absolute; top:max(12px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right));
+  display:flex; gap:8px;
+}
+.photo-actions button { width:44px; height:44px; padding:0; font-size:24px; line-height:1 }
+#photo-zoom { font-size:17px }
 #scene figure .video-player {flex:1;min-height:110px}
 #answer-form {margin-top:16px;min-height:184px}
 #scene .clue-emoji {font-size:clamp(58px,min(20vw,14vh),146px)}
@@ -109,11 +141,120 @@ main:has(.question-window) header {display:none}
 }
 #message:empty, .feedback:empty { display:none }
 #message,.feedback {min-height:1.4em;color:var(--gold);margin-top:10px}
-@media(max-width:600px){main{width:90%}.choices{gap:6px}.hero{font-size:14px}.panel{padding:12px}}
 #answer {display:block;min-height:60px;margin-block:6px}
 #answer:disabled { min-height:52px; height:52px; margin-bottom:0 }
 main:has(.results) header { display:none }
 #scene:has(.results) { margin-block:auto; padding-block:12px }
-@media(max-width:390px) {
-  .player-bar .volume-panel { left: -12px }
+@media(max-width:700px) {
+  /* Отступы под гирлянду прокручиваются вместе со страницей. */
+  body, body:has(.question-window) { height:100dvh; padding:0 }
+  main, main:has(#round-board), main:has(.question-window) {
+    width:100%; padding-block:max(6svh,env(safe-area-inset-top)) max(4svh,env(safe-area-inset-bottom));
+  }
+  main:not(:has(.question-window)) { padding-inline:5% }
+  main:has(.question-window) { --gutter:5% }
+  header h1 { font-size:clamp(22px,7vw,34px); margin:10px 0 0 }
+  main:has(.waiting,.choices):not(:has(#round-board)) header { margin-top:auto }
+  #scene:has(.waiting,.choices):not(:has(#round-board)) { margin-bottom:auto }
+
+  #scene:has(.choices) h2 { font-size:clamp(18px,5vw,24px); margin:8px 0 12px }
+  .choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(5px,1svh,10px); margin:0 }
+  .choices .hero {
+    align-content:center; gap:3px; padding:clamp(4px,1.2svh,12px) 2px;
+    font-size:clamp(12px,3.5vw,16px); line-height:1.15; border-radius:16px;
+  }
+  .choices .portrait { --portrait-size:clamp(32px,6svh,60px) }
+  #return-help { margin-top:12px }
+
+  #scene:has(.question-window) { --dial:clamp(42px,6svh,54px) }
+  #scene > .caption { margin:10px 0 4px; padding-inline:0 calc(var(--dial) + 16px); text-align:left }
+  #progress { margin-right:4px }
+  #scene .question-intro { height:auto; min-height:3lh; max-height:none; margin-bottom:12px }
+  #scene .question-intro:empty { min-height:0 }
+  #scene .question-note { font-size:14px; line-height:1.3; padding-inline:2px }
+  #scene .clue-short { font-size:clamp(28px,9vw,46px) }
+  #answer-form { min-height:194px; margin-top:18px; text-align:left }
+  #answer-form label { font-size:14px; font-weight:600 }
+  #answer, #answer:disabled {
+    height:74px; min-height:0; margin:4px 0 8px; resize:none;
+    line-height:1.25; padding:6px 10px; scroll-margin-bottom:100px
+  }
+  #answer-form button { width:100%; min-height:44px; padding:9px 12px }
+  #saved { margin-top:6px; font-size:14px; line-height:1.25; text-align:center; text-wrap:balance }
+}
+@media(max-width:700px) and (max-height:700px) {
+  #scene > .caption { margin:6px 0 2px }
+  #scene .question-intro { min-height:0 }
+  #scene .clue-prose { font-size:16px; line-height:1.35 }
+  #scene .answer:has(figure img) { grid-template-rows:auto minmax(96px,1fr) }
+  #answer-form { margin-top:14px; min-height:0 }
+  #answer, #answer:disabled { height:54px }
+  #round-board { margin-top:6px }
+  #round-board .cover-kicker { margin-bottom:3px }
+  #round-board h2 { margin-bottom:8px }
+  #round-board .board-grid { gap:4px }
+  #round-board .topic:not(:first-child) { margin-top:0 }
+  .own-score { margin-top:8px; font-size:18px }
+  #name-form { margin:12px auto 0; gap:5px }
+  #name-hint { font-size:12px; line-height:1.2 }
+}
+@media(max-height:500px) {
+  body::before, body::after { display:none }
+  body, body:has(.question-window) { height:100dvh; padding:0 }
+}
+@media(max-width:700px) and (max-height:500px) {
+  /* С клавиатурой панель звука можно прокрутить за верхний край. */
+  main:has(.question-window) { padding-block:0 }
+  #scene:has(#answer-form button) { flex-basis:100%; grid-template-rows:auto auto minmax(104px,1fr) auto }
+  #answer-form:has(button) { min-height:157px; margin-top:12px }
+}
+body:has(.question-window) { height:var(--visible-height,100dvh) }
+
+@media(max-width:700px), (pointer:coarse), (max-height:500px) {
+  /* При нехватке высоты прокручивается страница, а не содержимое телевизора. */
+  #scene:has(.video-player) { grid-template-rows:auto auto minmax(min-content,1fr) auto }
+  #scene .question-window:has(video) { grid-template-rows:minmax(min-content,1fr) }
+  #scene .question-window:has(video):has(> .question-note) { grid-template-rows:auto minmax(min-content,1fr) }
+  #scene .answer:has(video) { grid-template-rows:auto minmax(min-content,1fr) }
+  #scene .media-wrap:has(video) { container-type:normal; min-height:min-content }
+  #scene figure:has(video) figcaption { line-height:16px; margin-bottom:4px }
+  #scene figure .video-player { min-height:204px }
+  #scene .television { --bar-height:76px; --bezel:9px }
+  #scene .television .track-frost { display:none }
+  #scene .television .track-bar {
+    display:grid; grid-template-columns:auto auto 1fr auto auto auto;
+    grid-template-rows:32px 40px; gap:0; font-size:12px;
+  }
+  #scene .television .track-timeline {
+    grid-area:1 / 1 / 2 / -1; height:100%; margin-inline:3px;
+    background:linear-gradient(#957657 0 0) center / 100% var(--line) no-repeat;
+  }
+  #scene .television .track-seek { touch-action:pan-y }
+  #scene .television .track-time { display:block; margin-left:7px }
+  #scene .television .track-duration { display:block; text-align:left }
+  #scene .television .track-duration::before { content:"/"; margin-inline:4px }
+  #scene .television .track-bar button { margin:0 }
+  @container (max-width:220px) {
+    #scene .television .track-bar { font-size:11px }
+    #scene .television .track-time { margin-left:4px }
+    #scene .television .track-duration::before { margin-inline:2px }
+  }
+}
+@media(max-width:599px) and (max-height:640px) {
+  main:has(.video-player) { padding-block:4svh 1svh }
+  #scene:has(video) #answer-form { margin-top:10px }
+  #scene .answer:has(video) .answer-label { letter-spacing:.06em; gap:4px }
+  #scene:has(video) #answer:disabled { height:36px; margin-bottom:0 }
+}
+@media(min-width:600px) and (max-height:500px) {
+  main:has(.video-player) { --gutter:4%; padding-block:4px }
+  #scene:has(.video-player) {
+    grid-template:auto 1fr auto / minmax(0,1fr) minmax(0,1.2fr);
+    column-gap:16px; flex-basis:0;
+  }
+  #scene:has(video) > :is(.question-window,.countdown-end) { grid-area:1 / 2 / 4 / 3 }
+  #scene:has(video) .question-intro { height:auto; margin:0 }
+  #scene:has(video) #answer-form { min-height:0; margin-block:6px }
+  #scene:has(video) #answer { resize:none }
+  #scene .answer:has(video) { grid-template-columns:minmax(0,1fr) }
 }

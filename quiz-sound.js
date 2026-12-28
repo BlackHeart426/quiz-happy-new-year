@@ -27,9 +27,6 @@ function setupQuizSound(container, notify, volumeKey) {
     try { localStorage.setItem(volumeKey, volume.value); }
     catch { /* Громкость уже изменена для текущей вкладки. */ }
   });
-  button.addEventListener('click', () => {
-    if (matchMedia('(hover: none)').matches) musicControl.classList.add('volume-open');
-  });
   document.addEventListener('pointerdown', event => {
     if (!musicControl.contains(event.target)) musicControl.classList.remove('volume-open');
   });
@@ -86,7 +83,12 @@ function setupQuizSound(container, notify, volumeKey) {
     soundButton.firstElementChild.textContent = muted ? '🔇' : '🔊';
   }
 
-  button.addEventListener('click', toggle);
+  button.addEventListener('click', event => {
+    toggle();
+    if (event.pointerType === 'touch' || matchMedia('(hover: none)').matches) {
+      musicControl.classList.add('volume-open');
+    }
+  });
   soundButton.addEventListener('click', toggleSound);
   for (const event of ['play', 'pause', 'ended']) {
     container.addEventListener(event, syncMusic, true);
