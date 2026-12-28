@@ -5,14 +5,32 @@ import { readFile, realpath } from 'node:fs/promises';
 import { mediaRange, serveFile, types } from './static.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { projectPacks } from '../pack-library.mjs';
 import '../quiz-pack.js';
 import '../quiz-demo.js';
 import '../quiz-game.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const packFile = process.argv[2] && path.resolve(process.argv[2]);
-const pack = packFile ? globalThis.parseQuizPack(await readFile(packFile, 'utf8')) : globalThis.demoPack;
-const packDir = await realpath(packFile ? path.dirname(packFile) : root);
+async function loadLibrary() {
+  if (!packFile) return [{ id: 'demo', pack: globalThis.demoPack, dir: await realpath(root) }];
+  let entries;
+  try {
+    entries = JSON.parse(await readFile(path.join(root, 'pack-list.json'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    entries = await projectPacks(root);
+  }
+  const selected = entries.find(entry => path.resolve(root, entry.file) === packFile);
+  const library = selected ? [selected, ...entries.filter(entry => entry !== selected)] : [{ id: 'custom', file: packFile }];
+  return Promise.all(library.map(async ({id, file}) => {
+    file = path.resolve(root, file);
+    const pack = globalThis.parseQuizPack(await readFile(file, 'utf8'));
+    return { id, pack, file, dir: await realpath(path.dirname(file)) };
+  }));
+}
+const library = await loadLibrary();
+const packList = library.map(({id, pack}) => ({id, title: pack.title}));
 const port = Number(process.env.QUIZ_PORT || 4179);
 const password = process.env.QUIZ_HOST_PASSWORD;
 const digest = value => createHash('sha256').update(value).digest();
@@ -20,7 +38,8 @@ const hostKey = password && digest('Basic ' + Buffer.from('host:' + password).to
 // Встроенный пак доступен только для чтения. Все изменения принадлежат конкретной партии.
 function newRoom(id, owner) {
   return {
-    id, owner, lastAction: Date.now(), game: new globalThis.QuizGame(pack, { online:true }),
+    id, owner, lastAction: Date.now(), game: new globalThis.QuizGame(library[0].pack, { online:true }),
+    builtin: library[0],
     packId: randomUUID(), uploadedFiles: null, clients: new Map(), revision: 0
   };
 }
@@ -42,6 +61,7 @@ const demoMediaFiles = new Set(globalThis.demoPack.rounds.flatMap(r =>
 const builtinMedia = new Set([...demoMediaFiles, '/demo-media/post.jpg', '/demo-media/song.wav', '/demo-media/soundtrack.wav', '/demo-media/clock.mp4', '/demo-media/predict-question.mp4', '/demo-media/predict-answer.mp4', '/demo-media/silent-question.mp4', '/demo-media/silent-answer.mp4']);
 const files = new Map([
   ['/rooms','v2/rooms.html'], ['/rooms.js','v2/rooms.js'],
+  ['/uqr.js','v2/vendor/uqr.js'],
   ['/host','index.html'], ['/play','v2/game.html'], ['/game.js','v2/game.js'], ['/game.css','v2/game.css'],
   ['/attachments/music.mp3','attachments/music.mp3'], ['/attachments/sparkler.mp3','attachments/sparkler.mp3'], ['/attachments/sparkler-soft.mp3','attachments/sparkler-soft.mp3'],
   ['/attachments/clock.mp3','attachments/clock.mp3'], ['/quiz-sound.js','quiz-sound.js'], ['/host.js','v2/host.js'], ['/host.css','v2/host.css'], ['/quiz.js','quiz.js'], ['/sparkler.js','sparkler.js'],
@@ -96,9 +116,12 @@ function manageRooms(req,res,data) {
 function state(room, host, hero, origin) {
   const suffix = room.id ? '/' + room.id : '';
   const result = room.game.snapshot({host, hero, imported: !!room.uploadedFiles, roomSuffix:suffix});
-  result.revision = room.revision;
+  // Подсказка меняет экран без нового действия игрока. У неё своя версия для опроса.
+  result.revision = room.revision * 2 + Number(Boolean(result.question?.hint));
   if (host) {
     result.packId = room.packId;
+    result.builtinId = room.builtin?.id;
+    result.packList = packList;
     result.invites = (hostKey ? [origin + '/play'] : invites).map(url=>url + suffix);
   }
   return result;
@@ -110,7 +133,7 @@ async function body(req, admin) {
   try { const data = JSON.parse(raw); if (data && typeof data === 'object') return data; } catch {}
   check(false,400,'Некорректные данные.');
 }
-async function prepareCard(game,id) {
+async function prepareCard(game,id,{file:packFile, dir:packDir}) {
   // Пересборка заменяет каталог целиком. Держим вместе текст и вложения текущего вопроса до возврата к табло.
   const topics = game.pack.rounds[game.roundIndex].topics;
   const row = topics.findIndex(topic => topic.cards.some(card => card.id === id));
@@ -143,17 +166,27 @@ async function prepareCard(game,id) {
 async function hostAction(room,data) {
   const {game,packId} = room;
   if (data.packId) check(data.packId===packId,409,'Набор вопросов сменился. Обновите страницу.');
-  if (data.action === 'open' && packFile && !room.uploadedFiles) {
+  if (data.action === 'open' && room.builtin?.file) {
     check(game.phase === 'board' && data.round === game.roundIndex, 409, 'Обновите табло.');
-    const {card, files} = await prepareCard(game,data.id);
+    const {card, files} = await prepareCard(game,data.id,room.builtin);
     check(room.packId === packId, 409, 'Набор вопросов сменился. Обновите страницу.');
     game.act(data);
     game.current.card = card;
     game.current.files = files;
     return;
   }
-  if (data.action !== 'load') return game.act(data);
+  if (data.action !== 'load' && data.action !== 'select-pack') return game.act(data);
   check(['board','results','finish'].includes(game.phase),409,'Сначала вернитесь к табло.');
+  if (data.action === 'select-pack') {
+    const entry = library.find(item => item.id === data.id);
+    check(entry,400,'Такого пака нет в списке.');
+    if (room.builtin === entry) return;
+    game.reset(entry.pack);
+    room.builtin = entry;
+    room.uploadedFiles = null;
+    room.packId = randomUUID();
+    return;
+  }
   let nextPack;
   try { nextPack=globalThis.parseQuizPack(data.source); }
   catch { check(false,400,'Проверьте набор вопросов.'); }
@@ -166,6 +199,7 @@ async function hostAction(room,data) {
     nextFiles.set(name,Buffer.from(encoded,'base64'));
   }
   game.reset(nextPack);
+  room.builtin=null;
   room.uploadedFiles=nextFiles;
   room.packId=randomUUID();
 }
@@ -185,11 +219,7 @@ function playerAction({game,clients}, token, data) {
     game.heroes[hero].nickname = data.name.trim().replace(/\s+/g,' ');
   } else {
     check(data.action==='answer' && hero!==null,403,'Сначала выберите героя.');
-    const {phase, current} = game;
-    check(phase==='open' && data.turn===current.turn && Date.now()<current.deadline,409,'Приём ответов закрыт.');
-    check(typeof data.text==='string' && data.text.length<=500,400,'До 500 символов на ответ.');
-    check(data.text.trim(),400,'Введите ответ.');
-    current.answers[hero]=data.text.trim();
+    game.submitAnswer(hero,data.turn,data.text);
   }
 }
 
@@ -262,7 +292,7 @@ const server = http.createServer(async(req,res)=>{
     } else
     if (attachment) {
       const [,kind,id,turn,index]=attachment;
-      const {game,uploadedFiles}=getRoom(id,req,kind==='attachment');
+      const {game,uploadedFiles,builtin}=getRoom(id,req,kind==='attachment');
       const {phase, current} = game;
       const questionAttachment=kind==='question-attachment';
       check(current && current.turn===turn && (questionAttachment || phase==='review') && (kind!=='attachment' || host),403,'Вложение недоступно.');
@@ -279,8 +309,8 @@ const server = http.createServer(async(req,res)=>{
         res.setHeader('Content-Length',chunk.length);
         return res.end(chunk);
       }
-      filename=await realpath(path.join(packDir,item.src));
-      check(filename.startsWith(packDir+path.sep),404,'Недоступный медиафайл.');
+      filename=await realpath(path.join(builtin.dir,item.src));
+      check(filename.startsWith(builtin.dir+path.sep),404,'Недоступный медиафайл.');
     } else
     if (host && localGame?.uploadedFiles && demoMediaFiles.has(route)) {
       filename=path.join(root,route.slice(1));

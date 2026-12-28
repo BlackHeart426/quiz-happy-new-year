@@ -55,16 +55,11 @@ footer button:hover, footer button:focus-visible, .scene-controls button:is(:hov
 #players { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(min(6,var(--connected-count,6)),minmax(0,1fr)); gap: 6px; margin: 0; padding: 0; list-style: none }
 #players li { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px }
 .player-total { width: var(--portrait-size); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 3px }
-.score-steps, .scene-controls { display: grid; gap: 2px }
+.scene-controls { display: grid; gap: 2px }
+.edit-score { width: 30px; height: 30px; color: #d9bc88 }
 @media (hover: hover) and (pointer: fine) {
-  #players li:not(:hover):not(:has(:focus-visible)) .score-steps { opacity: 0 }
+  #players li:not(:hover) .edit-score:not(:focus-visible) { opacity: 0 }
 }
-.score-steps button { width: 28px; height: 26px; color: #d9bc88 }
-.score-steps button::before {
-  content: ""; width: 12px; height: 7px; background: currentColor;
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-.score-steps [data-action="score-down"]::before { transform: rotate(180deg) }
 #players[hidden] { display: none }
 .scene-controls { grid-template-columns: repeat(2, auto); padding-left: 10px; border-left: 1px solid #c497565c }
 #players[hidden] + .scene-controls { display: flex; gap: 8px; padding: 0; border: 0 }
@@ -84,18 +79,39 @@ footer button:hover, footer button:focus-visible, .scene-controls button:is(:hov
 .volume-panel output { color: var(--gold); font-variant-numeric: tabular-nums }
 .volume-panel input { display: block; width: 100%; margin: 10px 0 0; accent-color: var(--gold); cursor: pointer }
 
-#settings {
+#settings, #score-editor {
   width: min(320px, calc(100% - 32px)); padding: 22px; border: 1px solid #a78a58;
   border-radius: 14px; background: #0c2135; color: var(--cream); box-shadow: 0 8px 32px #0007;
 }
 #settings h2 { margin: 0 0 15px; font: 600 24px var(--quiz-font) }
-#timer-settings { display: grid; gap: 8px }
-#question-seconds { width: 100%; padding: 8px 10px; font: inherit; color: var(--cream); background: var(--night); border: 1px solid #a78a58; border-radius: 6px }
+#timer-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
+#question-seconds, #score-input { width: 100%; padding: 8px 10px; font: inherit; color: var(--cream); background: var(--night); border: 1px solid #a78a58; border-radius: 6px }
+#score-editor { width: min(280px, 94vw); padding: 18px; text-align: center }
+#score-label { font-weight: 600; overflow-wrap: anywhere }
+#score-input { margin-block: 12px 6px; font-size: 24px; text-align: center; color: var(--gold) }
+#score-editor .settings-actions { justify-content: center }
+#score-editor button { font-size: 14px; padding: 9px 15px }
 #timer-help { color: #e4c999 }
 .settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px }
+.settings-restart { width: 100%; margin-top: 18px; color: var(--gold) }
+.settings-restart:hover { border-color: var(--gold) }
 #settings { max-height: 90svh; overflow: auto }
 #settings input[type=file] { max-width: 100%; color: var(--cream) }
 #settings a { color: var(--gold) }
+#active-pack { margin-top: 6px; overflow-wrap: anywhere }
+#show-packs { color: var(--gold) }
+#show-packs::after { content: ' ▾' }
+#show-packs[aria-expanded=true]::after { content: ' ▴' }
+#pack-list:not([hidden]) { display: grid; gap: 6px }
+#pack-list label {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 3px 9px;
+  padding: 10px; background: var(--night); border: 1px solid #c4975669; border-radius: 9px;
+  font-size: 14px; overflow-wrap: anywhere; cursor: pointer;
+}
+#pack-list label:has(:checked) { border-color: var(--gold); background: #193248 }
+#pack-list input { grid-row: span 2; margin: 0; accent-color: var(--gold) }
+#pack-list small { color: #e4c999 }
+#pack-warning { color: var(--gold) }
 #pack-options:not([hidden]) { display: grid; gap: 8px }
 #pack-error { color: #ffb3a4; overflow-wrap: anywhere }
 #pack-error:empty { display: none }
@@ -151,12 +167,17 @@ main:has(.board) { container-type: size; padding-block: 8px }
   border: 2px solid #98282c; background: linear-gradient(125deg,#fff5e0,#f9e7bf);
   box-shadow: inset 0 0 0 2px #fff8e4, 0 0 0 1px #d8a454, 0 3px 7px #0004;
 }
-.price:hover, .price:focus-visible { background: #ffdf9c; border-color: #e99a42 }
-.price.played { filter: saturate(.35); background: #ddcfb8; color: #5e514a }
+.price:where(button):hover, .price:where(button):focus-visible { background: #ffdf9c; border-color: #e99a42 }
+.price.played { position: relative; filter: saturate(.35); background: #ddcfb8; color: #5e514a }
 @media(min-width: 701px) {
   .price span { font-size: min(23cqi, 6.5svh, 56px) }
 }
-.price small { font-size: .42em; vertical-align: middle }
+.price small {
+  position: absolute; top: 5px; right: 5px; z-index: 1;
+  display: grid; place-items: center; width: clamp(14px, 10cqi, 22px); aspect-ratio: 1;
+  border-radius: 50%; background: #285944; color: #fff8e4;
+  font: 700 clamp(10px, 7cqi, 15px)/1 system-ui, sans-serif;
+}
 .tile-art {
   flex: none; font-size: min(36cqi, 9svh, 84px); width: 1em; height: .78em;
   background-image: url("media/family-art.jpg"); background-size: 7.36em 11.04em;
@@ -621,7 +642,7 @@ quiz-frame-track { position: absolute; inset: -1px; z-index: 1; pointer-events: 
   width:min(480px,94vw); border:1px solid #bc955b; border-radius:18px;
   text-align:center; padding:32px 24px 24px; box-shadow:0 20px 80px #0009;
 }
-:is(.invitation,.review)::backdrop {background:#021022ab; backdrop-filter:blur(4px)}
+:is(.invitation,.review,#score-editor)::backdrop {background:#021022ab; backdrop-filter:blur(4px)}
 :is(.invitation,.review) h2 {font:600 clamp(22px,3vw,29px) var(--quiz-font); margin:0 10px 12px}
 :is(.invitation,.review) form button {position:absolute; top:6px; right:6px; padding:3px 9px; font-size:19px; border:none}
 .show-answers {margin:0 auto}
@@ -677,8 +698,7 @@ quiz-frame-track { position: absolute; inset: -1px; z-index: 1; pointer-events: 
 .portrait-9,.portrait-10,.portrait-11 { --py: 50% }
 .portrait-12,.portrait-13,.portrait-14 { --py: 100% }
 .score-number { grid-column: 1 / -1; grid-row: 2; justify-self: center; margin: 0 }
-  .score-steps { grid-column: 2; grid-row: 1 }
-  .score-steps button { width: 24px; height: 24px }
+  .edit-score { grid-column: 2; grid-row: 1; width: 24px }
   .scene-controls { padding-left: 3px }
   .scene-controls button { width: 26px; height: 26px }
 }
@@ -693,6 +713,7 @@ quiz-frame-track { position: absolute; inset: -1px; z-index: 1; pointer-events: 
   .cover h1 { font-size: clamp(46px,11vw,68px) }
   .board-grid { grid-template-columns: minmax(83px,1.2fr) repeat(var(--columns,3),minmax(0,1fr)) }
   .topic { font-size: 15px; padding: 2px } .price { min-height: 70px; flex-direction: column; gap: 0; border-radius: 8px; line-height: 1.02 }
+  .price small { top: auto; bottom: 4px; right: 4px }
   .tile-art { font-size: 34px }
   .card-head { grid-template-columns: auto auto; justify-content: center; gap: 10px 14px }
   .category { font-size: 13px }
@@ -805,6 +826,9 @@ main:has(.results) { padding-block: 8px }
   color: #ebd5aa; font-size: max(12px,.66em); white-space: nowrap;
   padding-bottom: 2px;
 }
+.standings :is(.bonus-heading, .round-bonus) { width: 16%; padding-right: var(--inset) }
+.standings thead .bonus-heading { white-space: normal }
+.standings .round-bonus { color: var(--accent); font-size: .82em; font-weight: 600 }
 .standings tbody tr {
   clip-path: inset(0 round 12px);
   --edge: #546581; --accent: var(--gold);
@@ -865,7 +889,7 @@ main:has(.results) { padding-block: 8px }
   .results .standings { font-size: clamp(14px, 4vw, 18px) }
   .standings thead th { font-size: clamp(10px, 2.8vw, 12px) }
   .standings tr > :first-child { width: 14% }
-  .standings tr > :nth-child(3) { padding-right: 4px }
+  .standings tr > :nth-child(3), .standings :is(.bonus-heading, .round-bonus) { padding-right: 4px }
   .standings .competitor { gap: .4em; position: relative }
   .standings .portrait { --portrait-size: min(8vw, 36px) }
   .winner-cup { width: min(8vw, 36px) }
@@ -881,4 +905,13 @@ main:has(.results) { padding-block: 8px }
     filter: drop-shadow(0 0 1px #fff3d0);
   }
   .standings tr > :last-child { padding-right: 6px }
+}
+@media(max-width:500px) {
+  .standings:has(.round-bonus) .competitor:has(.movement) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 1px;
+  }
+  .standings:has(.round-bonus) .portrait { grid-row: 1 / 3 }
+  .standings:has(.round-bonus) .movement { grid-column: 2; margin-left: 0 }
+  .standings:has(.round-bonus) .winner-cup { position: absolute; width: 20px; left: -6px; bottom: -3px }
+  .standings:has(.round-bonus) tr > :nth-child(3) { width: 17%; white-space: normal }
 }

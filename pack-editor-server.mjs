@@ -6,10 +6,21 @@ import { createReadStream, createWriteStream, readFileSync, renameSync } from 'n
 import { link, mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import './quiz-pack.js';
+import { projectPacks } from './pack-library.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const pack = path.join(root,'novogodniy-kviz');
-const quiz = path.join(pack,'quiz.json');
+const library = await projectPacks(root);
+async function packChoices() {
+  return Promise.all(library.map(async ({id,file}) => {
+    try {
+      const json = await readFile(await insidePack(path.join(root,file)),'utf8');
+      return {id, title: globalThis.parseQuizPack(json).title};
+    } catch {
+      // Ошибка в одном паке не должна мешать редактировать остальные.
+      return {id, title: id};
+    }
+  }));
+}
 const port = Number(process.env.QUIZ_EDITOR_PORT || 4180);
 const host = '127.0.0.1:' + port;
 const pages = new Map([['/','pack-editor.html'],['/pack-editor.html','pack-editor.html'],
@@ -27,7 +38,8 @@ async function insidePack(file) {
   return file;
 }
 
-async function saveQuestions(req) {
+async function saveQuestions(req, pack) {
+  const quiz = path.join(pack,'quiz.json');
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const {expected,json} = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -43,7 +55,7 @@ async function saveQuestions(req) {
   } finally { await unlink(tmp).catch(()=>{}); }
 }
 
-async function saveMedia(req, name) {
+async function saveMedia(req, pack, name) {
   const match = /^media\/(images|audio|video)\/q-[a-z0-9-]+\.(png|jpe?g|webp|wav|mp3|ogg|mp4|webm)$/.exec(name);
   check(match,403);
   let folder = pack;
@@ -68,10 +80,16 @@ const server = http.createServer(async(req,res)=>{
   try {
     check(req.headers.host===host,403);
     const url = new URL(req.url,'http://'+host);
+    const id = url.searchParams.get('id') ?? library[0]?.id;
+    check(library.some(entry => entry.id === id),404,'Пак не найден.');
+    const pack = path.join(root,id);
     const page = pages.get(url.pathname);
     if (page && req.method==='GET') {
       let source = await readFile(path.join(root,page),'utf8');
-      if (page==='pack-editor.html') source = source.replace('<html lang="ru">','<html lang="ru" data-local-pack>');
+      if (page==='pack-editor.html') {
+        const data = encodeURIComponent(JSON.stringify({id,choices:await packChoices()}));
+        source = source.replace('<html lang="ru">', '<html lang="ru" data-local-pack="'+data+'">');
+      }
       res.setHeader('Content-Type',types[path.extname(page).slice(1)]);
       return res.end(source);
     }
@@ -92,8 +110,8 @@ const server = http.createServer(async(req,res)=>{
     check(req.method==='PUT' && req.headers.origin==='http://'+host,403);
     const size = Number(req.headers['content-length']);
     check(size>0 && size<=(isQuiz?16:512)*1024*1024,413,'Пустой или слишком большой файл.');
-    if (isQuiz) await saveQuestions(req);
-    else await saveMedia(req,name);
+    if (isQuiz) await saveQuestions(req,pack);
+    else await saveMedia(req,pack,name);
     res.writeHead(204).end();
   } catch (error) {
     if (res.headersSent) return res.destroy();

@@ -34,7 +34,8 @@ function renderStandings(root, state, entering) {
     return;
   }
   const tied = rows.length > 1 && rows.at(-1).rank === 1;
-  const lines = rows.map(({ hero, rank, previousRank, score, gained }) => {
+  const showBonus = rows[0].roundBonus != null;
+  const lines = rows.map(({ hero, rank, previousRank, score, gained, roundBonus }) => {
     const leader = !tied && rank === 1;
     const winner = leader && state.phase === 'finish';
     const change = (previousRank ?? rank) - rank;
@@ -48,12 +49,15 @@ function renderStandings(root, state, entering) {
         <span class="competitor-name"></span>${winner ? winnerCup(hero) : ''}${movement}
       </div></th>
       <td class="gain">${gained === null ? '—' : (gained > 0 ? '+' : '') + gained}</td>
+      ${showBonus ? `<td class="round-bonus">${roundBonus ? '+' + roundBonus : '0'}</td>` : ''}
       <td class="total">${score}</td>
     </tr>`;
   });
   const table = group => `<table aria-label="Турнирная таблица">
     <thead><tr><th scope="col">Место</th><th scope="col">Игрок</th>
-      <th scope="col">За раунд</th><th scope="col">Всего</th></tr></thead>
+      <th scope="col">За раунд</th>
+      ${showBonus ? '<th scope="col" class="bonus-heading" title="Бонус за ответы до подсказки" aria-label="Из них бонус за ответы до подсказки">Из&nbsp;них бонус</th>' : ''}
+      <th scope="col">Всего</th></tr></thead>
     <tbody>${group.join('')}</tbody></table>`;
   const split = lines.length > 8;
   const half = Math.ceil(lines.length / 2);
@@ -81,7 +85,7 @@ function animateStandings(container, rows) {
     if (!lines[0].isConnected) return;
     const progress = Math.min(1, Math.max(0, now - start) / tally);
     rows.forEach(({ score, gained }, i) => {
-      if (gained) totals[i].textContent = Math.round(score - gained * (1 - progress));
+      if (gained) totals[i].textContent = progress === 1 ? score : Math.round(score - gained * (1 - progress));
     });
     if (progress < 1) requestAnimationFrame(count);
   }

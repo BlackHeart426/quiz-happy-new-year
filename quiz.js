@@ -11,13 +11,53 @@ function escapeHtml(value) {
 const fileInput = document.querySelector('#quiz-file');
 const folderInput = document.querySelector('#pack-folder');
 const packError = document.querySelector('#pack-error');
+const showPacks = document.querySelector('#show-packs');
+const packList = document.querySelector('#pack-list');
+const packWarning = document.querySelector('#pack-warning');
+function selectedPack() {
+  return packList.querySelector('input:checked')?.value;
+}
+function setListOpen(open) {
+  packList.hidden = !open;
+  showPacks.setAttribute('aria-expanded', String(open));
+  const id = selectedPack();
+  const pending = state?.packList?.find(pack => pack.id === id && id !== state.builtinId);
+  showPacks.textContent = !open && pending ? 'Выбран «' + pending.title + '»' : 'Список паков';
+}
+function renderPackList() {
+  const packs = state?.packList || [];
+  document.querySelector('#active-pack').textContent = 'Текущий набор — ' + (state?.title || '…');
+  showPacks.hidden = !packs.length || (packs.length === 1 && packs[0].id === state.builtinId);
+  showPacks.disabled = Boolean(state?.question);
+  showPacks.title = state?.question ? 'Сначала вернитесь к табло' : '';
+  packList.innerHTML = packs.map(({id, title}) => `<label>
+    <input type="radio" name="builtin" value="${escapeHtml(id)}" ${id === state.builtinId ? 'checked' : ''}>
+    <span>${escapeHtml(title)}</span>
+    <small>ID · ${escapeHtml(id)}${id === state.builtinId ? ' · Текущий' : ''}</small>
+  </label>`).join('');
+  setListOpen(false);
+}
+showPacks.addEventListener('click', () => setListOpen(packList.hidden));
+packList.addEventListener('change', () => {
+  fileInput.value = '';
+  folderInput.value = '';
+  clearImport();
+});
 let importRevision = 0;
 function clearImport() {
   importRevision++;
   packError.textContent = '';
   document.querySelector('#pack-options').hidden = !fileInput.files.length;
+  packWarning.hidden = !fileInput.files.length && (!selectedPack() || selectedPack() === state?.builtinId);
 }
-fileInput.addEventListener('change', () => { folderInput.value = ''; clearImport(); });
+fileInput.addEventListener('change', () => {
+  folderInput.value = '';
+  if (fileInput.files.length) {
+    for (const radio of packList.querySelectorAll('input')) radio.checked = false;
+    setListOpen(false);
+  }
+  clearImport();
+});
 folderInput.addEventListener('change', clearImport);
 const secondsInput = document.querySelector('#question-seconds');
 const timerSettingsKey = 'winter-quiz.question-seconds' + (online ? location.pathname.slice('/host'.length) : '');
@@ -32,7 +72,7 @@ const settings = document.querySelector('#settings');
 settings.addEventListener('beforetoggle', event => {
   if (event.newState === 'open') {
     secondsInput.value = questionSeconds;
-    document.querySelector('#active-pack').textContent = 'Текущий набор — ' + (state?.title || '…');
+    renderPackList();
   }
   fileInput.value = '';
   folderInput.value = '';
@@ -43,11 +83,17 @@ document.querySelector('#timer-settings').addEventListener('submit', async event
   const revision = ++importRevision;
   const seconds = secondsInput.valueAsNumber;
   const file = fileInput.files[0];
-  if (file) {
+  const id = selectedPack();
+  const changePack = id && id !== state?.builtinId;
+  if (file || changePack) {
     try {
-      const source = await file.text();
-      if (revision !== importRevision) return;
-      await session.load(parseQuizPack(source), source, Array.from(folderInput.files));
+      if (file) {
+        const source = await file.text();
+        if (revision !== importRevision) return;
+        await session.load(parseQuizPack(source), source, Array.from(folderInput.files));
+      } else {
+        await session.selectPack(id);
+      }
     }
     catch (error) {
       if (revision === importRevision) packError.textContent = error.message;
@@ -59,7 +105,7 @@ document.querySelector('#timer-settings').addEventListener('submit', async event
   try { localStorage.setItem(timerSettingsKey, String(questionSeconds)); }
   catch { /* В памяти новое значение уже сохранено. */ }
   settings.hidePopover();
-  if (file) { content.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  if (file || changePack) { content.focus({ preventScroll: true }); window.scrollTo(0, 0); }
 });
 let countdownTimeout;
 const content = document.querySelector('#content');
@@ -69,10 +115,27 @@ const players = document.querySelector('#players');
 function portrait(player) {
   return `<span class="portrait portrait-${player}" role="img" aria-label="${state.heroes[player].name}"></span>`;
 }
-function scoreStep(player, increase) {
-  const id = increase ? 'score-up' : 'score-down';
-  return `<button type="button" data-action="${id}" data-tid="${id}-${player}" data-player="${player}"></button>`;
+const scoreEditor = document.querySelector('#score-editor');
+const scoreInput = document.querySelector('#score-input');
+function editScore(hero) {
+  const { nickname, name, score } = state.heroes[hero];
+  scoreEditor.dataset.hero = hero;
+  scoreEditor.querySelector('label span').textContent = nickname || name;
+  scoreInput.value = score;
+  scoreEditor.showModal();
+  scoreInput.select();
 }
+scoreEditor.querySelector('[data-tid="cancel-score"]').addEventListener('click', () => scoreEditor.close());
+scoreEditor.addEventListener('submit', event => {
+  event.preventDefault();
+  const hero = Number(scoreEditor.dataset.hero);
+  const score = Number(scoreInput.value.replace(',', '.'));
+  scoreEditor.close();
+  if (score !== state.heroes[hero].score) {
+    session.send({ action: 'set-score', hero, score, round: state.roundIndex });
+  }
+});
+
 function createScoreStrip() {
   players.innerHTML = state.heroes.map((_, i) => `<li>
     <div class="player-total">
@@ -80,7 +143,11 @@ function createScoreStrip() {
       ${online ? '<span class="player-nickname"></span>' : ''}
       <strong class="score-number" aria-live="polite"></strong>
     </div>
-    <div class="score-steps">${scoreStep(i, true)}${scoreStep(i, false)}</div>
+    <button type="button" class="edit-score" data-action="edit-score" data-tid="edit-score-${i}" data-player="${i}" aria-haspopup="dialog">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <path d="M3 21l5-1L21 7a2.8 2.8 0 0 0-4-4L4 16zM14 6l4 4"/>
+      </svg>
+    </button>
   </li>`).join('');
 }
 function refreshScores(entering = false) {
@@ -106,11 +173,9 @@ function refreshScores(entering = false) {
       caption.textContent = displayName;
       caption.title = displayName;
     }
-    for (const button of item.querySelectorAll('.score-steps button')) {
-      const verb = button.dataset.action === 'score-up' ? 'добавить' : 'вычесть';
-      button.title = displayName + ', ' + verb + ' 100 очков';
-      button.setAttribute('aria-label', button.title);
-    }
+    const button = item.querySelector('.edit-score');
+    button.title = displayName + ', изменить счёт';
+    button.setAttribute('aria-label', button.title);
   });
   if (screen === 'card') updateReview();
   if (state.standings) renderStandings(content, state, entering);
@@ -144,6 +209,7 @@ function updateReview() {
   state.heroes.forEach(({ name, nickname, taken, score }, i) => {
     if (!taken) return;
     const answer = state.answers[i];
+    const bonus = state.bonuses?.[i] || 0;
     const oral = online && !answer;
     let item = list.querySelector(`[data-player="${i}"]`);
     if (!item) {
@@ -152,6 +218,7 @@ function updateReview() {
       item.className = 'review-card' + (oral ? ' unanswered' : '');
       item.innerHTML = `<header>${portrait(i)}<h3></h3><strong></strong></header>
         ${online ? `<p>${escapeHtml(answer || 'Без ответа')}</p>` : ''}
+        ${bonus ? `<small>До подсказки · всего ${card.points + bonus} очков (+50%)</small>` : ''}
         <button type="button" class="plain" data-tid="${oral ? 'oral-' + i : 'mark'}" data-action="mark" data-hero="${i}"></button>`;
       list.append(item);
     }
@@ -161,7 +228,7 @@ function updateReview() {
     const selected = marked.includes(i);
     const label = oral ? 'Засчитать устно +' : 'Засчитать +';
     button.setAttribute('aria-pressed', String(selected));
-    button.textContent = selected ? '✓ Засчитано · Отменить' : label + card.points;
+    button.textContent = selected ? '✓ Засчитано · Отменить' : label + card.points + (bonus ? ` +${bonus} бонус` : '');
     button.setAttribute('aria-label', (nickname || name) + ', ' + button.textContent);
   });
 }
@@ -181,7 +248,9 @@ function cover() {
   const count = rounds.length + ' раунд' + (rounds.length===1?'':rounds.length<=4?'а':'ов') + ' &nbsp;·&nbsp; ' + questionCount() + ' вопросов';
   return `<section class="scene cover lobby"><h1>${headline}</h1>
     <p class="intro lobby-count" aria-live="polite">${online ? '' : count}</p>
-    <button type="button" class="primary" data-tid="${online ? 'start' : 'board'}" data-action="start">${arrow('Начать игру')}</button></section>`;
+    <button type="button" class="primary" data-tid="${online ? 'start' : 'board'}" data-action="start">${arrow('Начать игру')}</button>
+    ${online && state.invites.length ? '<button type="button" class="plain lobby-copy" data-tid="lobby-copy" data-action="copy" data-index="0" aria-live="polite">Копировать ссылку</button>' : ''}
+  </section>`;
 }
 function results() {
   const final = state.phase === 'finish';
@@ -275,6 +344,7 @@ function startCountdown(duration, remainingMs) {
     const remaining = Math.max(0, deadline - Date.now());
     const seconds = Math.ceil(remaining / 1000);
     timer.update(duration, remaining);
+    updateQuestionHint(content, state.question, remaining);
     if (seconds > 0) {
       countdownTimeout = setTimeout(tick, remaining - (seconds - 1) * 1000);
     } else {
@@ -289,21 +359,28 @@ function startCountdown(duration, remainingMs) {
 function updateGame(next, files) {
   const changedPack = !state || state.packId !== next.packId;
   const changedScene = changedPack || state.phase !== next.phase || state.started !== next.started ||
+    (next.phase === 'board' && state.used.length !== next.used.length) ||
     state.roundIndex !== next.roundIndex || state.question?.turn !== next.question?.turn;
   state = next;
   if (changedPack) {
+    if (settings.matches(':popover-open')) {
+      renderPackList();
+      packWarning.hidden = !fileInput.files.length;
+    }
     assets.release();
     assets = packAssets(files || []);
     createScoreStrip();
   }
   // Ответы и счёт меняются без перезапуска таймера и медиа.
   if (changedScene) {
+    scoreEditor.close();
     render();
     const focus = content.querySelector('.answer:not([hidden]) h2') || content;
     focus.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   } else refreshScores();
   if (state.phase === 'open') {
+    updateQuestionHint(content, state.question, state.question.deadline - state.now);
     const back = content.querySelector('[data-action="board"]');
     back.disabled = state.question.received > 0;
     back.title = back.disabled ? 'Уже есть ответы. Сначала покажите правильный ответ.' : 'Вернуться без розыгрыша';
@@ -311,6 +388,7 @@ function updateGame(next, files) {
 }
 function render() {
   const screen = gameScreen(state);
+  settings.querySelector('.settings-restart').hidden = screen !== 'board';
   clearTimeout(countdownTimeout);
   for (const player of content.querySelectorAll('video,audio')) player.pause();
   quizSound.syncMedia();
@@ -363,11 +441,14 @@ document.addEventListener('click', async (event) => {
       Object.assign(data, { action: 'mark', hero, correct: !state.marked.includes(hero) });
       break;
     }
-    case 'score-up': case 'score-down':
-      Object.assign(data, { action: 'adjust', hero: Number(button.dataset.player), delta: next === 'score-up' ? 100 : -100 });
-      break;
+    case 'edit-score': editScore(Number(button.dataset.player)); return;
     case 'reveal': data.action = 'lock'; break;
     case 'next-round': case 'finish': data.action = 'advance'; break;
+    case 'restart-board':
+      if (!confirm('Перезапустить игру с первого раунда? Счёт обнулится, и все вопросы снова станут доступны.')) return;
+      settings.hidePopover();
+      Object.assign(data, { action: 'restart', fromBoard: true });
+      break;
     case 'start': case 'board': case 'continue': case 'restart': data.action = next; break;
     default: return;
   }

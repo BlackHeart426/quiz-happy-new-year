@@ -21,6 +21,14 @@ async function showAnswers(host, title = 'Ответы игроков') {
   await host.getByRole('dialog', {name:title}).waitFor();
 }
 
+async function setScore(page, hero, score) {
+  await page.locator('#players li').nth(hero).hover();
+  await control(page, 'edit-score-' + hero).click();
+  await control(page, 'score-input').fill(String(score));
+  await control(page, 'save-score').click();
+  await page.locator('#players li').nth(hero).getByText(String(score), { exact: true }).waitFor();
+}
+
 async function setSeconds(host, seconds) {
   await control(host,'settings').click();
   await control(host,'question-seconds').fill(seconds);
@@ -461,6 +469,68 @@ test('При подключении игрока окно начисления �
   }
 });
 
+test('QR-код с экрана ожидания открывает вход игрока в нужную комнату', async t => {
+  const { base, host, browser } = await startGame(t);
+  const qr = host.getByRole('img', {name:'QR-код для входа в игру'});
+  async function scan() {
+    const png = await qr.screenshot();
+    return host.evaluate(async data => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, image.width, image.height);
+      return jsQR(pixels.data, pixels.width, pixels.height)?.data;
+    }, png.toString('base64'));
+  }
+  await host.addScriptTag({path:require.resolve('jsqr')});
+  assert.equal(new URL(await scan()).pathname, '/play');
+  await host.goto(base + '/rooms');
+  await host.getByRole('button', {name:'Создать игру'}).click();
+  await host.waitForURL(base + '/host/*');
+  await host.addScriptTag({path:require.resolve('jsqr')});
+  const invite = await scan();
+  assert.equal(invite, await host.locator('#links a').first().getAttribute('href'));
+  assert.equal(new URL(invite).pathname, new URL(host.url()).pathname.replace('/host/', '/play/'));
+  await host.setViewportSize({width:375,height:667});
+  assert.equal(await scan(), invite);
+  const player = await browser.newPage({viewport:{width:390,height:844}});
+  await player.goto(base + new URL(invite).pathname);
+  await control(player,'hero-0').click();
+  await host.getByText('Подключились · 1 из 15').waitFor();
+  assert.equal(await scan(), invite);
+  await openBoard(host);
+  assert.equal(await qr.count(), 0);
+});
+
+test('Ведущий копирует ссылку для игроков с обложки комнаты, при запрете браузера ссылка выделяется', async t => {
+  const { base, host } = await startGame(t);
+  await host.goto(base + '/rooms');
+  await host.getByRole('button', {name:'Создать игру'}).click();
+  const copy = host.getByRole('button', {name:'Копировать ссылку'});
+  await copy.waitFor();
+  await host.evaluate(() => {
+    navigator.clipboard.writeText = async text => { window.copied = text; };
+  });
+  await copy.click();
+  await host.getByRole('button', {name:'Скопировано'}).waitFor();
+  const url = await host.evaluate(() => window.copied);
+  assert.equal(new URL(url).pathname, new URL(host.url()).pathname.replace('/host/', '/play/'));
+  assert.equal(url, await host.locator('#links a').first().getAttribute('href'));
+  assert.equal(await host.locator('.invitation').isVisible(), false);
+
+  await host.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error('Нет доступа'); };
+  });
+  await copy.click();
+  await host.getByRole('dialog', {name:'Пригласить участников'}).waitFor();
+  assert.equal(await host.evaluate(() => window.getSelection().toString()), url);
+});
+
 test('Обложка и табло ведущего, запуск без телефонов и вложения всех трёх типов', async t => {
   const { base, browser, host } = await startGame(t);
   const offline = await browser.newPage({offline:true});
@@ -480,9 +550,14 @@ test('Обложка и табло ведущего, запуск без тел�
   assert.equal(await guest.locator('.choices .hero').count(),15);
   await control(guest,'hero-0').click();
   await host.getByText('Подключились · 1 из 15').waitFor();
-  assert.equal(await host.locator('.portrait:visible').count(),0);
+  const lobbyPlayer = host.locator('.lobby-player');
+  assert.equal(await lobbyPlayer.count(), 1);
+  assert(await lobbyPlayer.getByRole('img', { name: 'Лиса' }).isVisible());
+  assert.equal(await lobbyPlayer.innerText(), 'Лиса');
   assert.equal(await host.locator('h1').innerText(),await offline.locator('h1').innerText());
   assert.equal(await control(offline,'invite').count(),0);
+  assert.equal(await control(offline,'lobby-copy').count(),0);
+  assert.equal(await offline.locator('.lobby-qr').count(),0);
   await control(offline,'board').click();
   await openBoard(host);
   assert.deepEqual(await host.locator('.board-grid').boundingBox(),await offline.locator('.board-grid').boundingBox());
@@ -522,13 +597,11 @@ test('Обложка и табло ведущего, запуск без тел�
   await checkScore(0);
   await control(host,'review-board').click();
   await host.locator('#players').waitFor();
-  await host.locator('#players li').first().hover();
-  await control(host,'score-up-0').click();
-  await checkScore(100);
+  await setScore(host, 0, 175);
+  await guest.getByText('Ваш счёт · 175').waitFor();
   await host.reload();
-  await checkScore(100);
-  await control(host,'score-down-0').click();
-  await checkScore(0);
+  await checkScore(175);
+  await setScore(host, 0, 0);
   await control(host,'finish').click();
   await control(host,'restart').waitFor();
   assert.equal(await host.locator('#players').isVisible(),false);
@@ -648,6 +721,47 @@ test('Игрок выбирает таймер независимо от вед�
   assert.equal(await sparks.count(), 0);
 });
 
+test('Игрок видит табло без управления, сыгранные вопросы и места после раунда', async t => {
+  const { base, browser, host } = await startGame(t);
+  const player = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true });
+  player.setDefaultTimeout(7000);
+  await player.goto(base + '/play');
+  await control(player, 'hero-0').tap();
+  await player.getByText('Вы в игре').waitFor();
+  const board = player.getByRole('region', { name: 'Вопросы раунда' });
+  assert.equal(await board.count(), 0);
+  await control(player, 'player-name').fill('Ира');
+  await openBoard(host);
+  await board.waitFor();
+  assert.equal(await control(player, 'player-name').inputValue(), 'Ира');
+  for (const selector of ['.topic', '.price']) {
+    assert.deepEqual(await board.locator(selector).allInnerTexts(), await host.locator(selector).allInnerTexts());
+  }
+  assert.equal(await board.locator('button, a, [tabindex], [data-action]').count(), 0);
+  assert(await player.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await board.locator('.price').first().tap();
+  assert.equal(await control(player, 'answer').count(), 0);
+  const denied = await player.request.post(base + '/api/play', {
+    headers: { origin: base }, data: { action: 'open', id: '0-0', round: 0, seconds: 30 }
+  });
+  assert.equal(denied.status(), 403);
+  await startTask(host, 'card-0-0');
+  await control(player, 'answer').waitFor();
+  assert.equal(await board.count(), 0);
+  await control(host, 'reveal').click();
+  await control(host, 'board').click();
+  await board.locator('.played').waitFor();
+  await player.reload();
+  await board.getByLabel('100 очков, сыграно').waitFor();
+  assert.equal(await board.locator('.played').count(), 1);
+  await control(host, 'finish').click();
+  await player.getByRole('table', { name: 'Турнирная таблица' }).waitFor();
+  assert.equal(await board.count(), 0);
+  await control(host, 'restart').click();
+  await board.waitFor();
+  assert.equal(await board.locator('.played').count(), 0);
+});
+
 test('Настройки ведущего меняют набор, раунд и время для подключённого игрока',async t=>{
   const { base,browser,host }=await startGame(t);
   const guest=await browser.newPage();
@@ -661,6 +775,7 @@ test('Настройки ведущего меняют набор, раунд и
   await control(host,'start').waitFor();
   await control(host,'start').click();
   await host.getByText('Музыкальное письмо').waitFor();
+  await guest.getByText('Песни по описанию', { exact: true }).waitFor();
   await startTask(host, 'card-0-0');
   await control(guest,'answer').waitFor();
   assert.equal(await guest.locator('#progress').getAttribute('aria-valuemax'),'47');
@@ -674,6 +789,8 @@ test('Настройки ведущего меняют набор, раунд и
   await host.reload();
   await control(host,'continue').click();
   await host.getByText('Зимние традиции').waitFor();
+  await guest.getByText('Праздничный стол', { exact: true }).waitFor();
+  assert.equal(await guest.locator('.price').innerText(), '250');
   await startTask(host, 'card-0-0');
   await guest.getByText('Праздничный стол · 250 очков').waitFor();
   await control(guest,'answer').fill('Мандарин');
@@ -720,20 +837,17 @@ test('На табло 15 разных героев и их очки помеща
     });
     assert(fits, `Портреты и очки должны быть видны без прокрутки при ${width}×${height}`);
   }
+  const pencil = control(host, 'edit-score-14');
+  assert.equal(await pencil.evaluate(el => getComputedStyle(el).opacity), '0');
   await strip.locator('li').last().hover();
-  const steps = strip.locator('.score-steps').last();
-  assert.equal(await steps.evaluate(el => getComputedStyle(el).opacity), '1');
-  await control(host, 'score-up-14').click();
-  await strip.getByText('100', { exact: true }).waitFor();
-  assert.equal(await strip.locator('.score-number').last().textContent(), '100');
+  assert.equal(await pencil.evaluate(el => getComputedStyle(el).opacity), '1');
+  await setScore(host, 14, 150);
 
   await host.setViewportSize({ width: 390, height: 844 });
   assert(await strip.evaluate(list => list.scrollWidth > list.clientWidth && list.scrollHeight <= list.clientHeight));
   await strip.locator('li').last().scrollIntoViewIfNeeded();
-  await control(host, 'score-down-14').click();
-  await strip.getByText('100', { exact: true }).waitFor({ state: 'hidden' });
-  await control(host, 'score-up-14').click();
-  await strip.getByText('100', { exact: true }).waitFor();
+  await setScore(host, 14, -25);
+  await setScore(host, 14, 100);
   await control(host, 'finish').click();
   await host.locator('.leader .winner-cup').waitFor();
   await host.locator('.standings').evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished)));
@@ -1186,21 +1300,15 @@ test('Офлайн таблица переживает перезагрузку,
   await control(page, 'settings').click();
   await control(page, 'quiz-file').setInputFiles(join(__dirname, '..', 'quiz-example.json'));
   await control(page, 'save-settings').click();
-  async function add(hero) {
-    await page.locator('#players li').nth(hero).hover();
-    await control(page, 'score-up-' + hero).click();
-  }
-  await add(0);
+  await setScore(page, 0, 100);
   await control(page, 'next-round').click();
   await page.reload();
   await page.getByText('Итоги раунда').waitFor();
   assert.equal(await page.locator('.movement, .winner-cup').count(), 0);
   await control(page, 'continue').click();
   await page.reload();
-  await add(1);
-  await add(1);
-  await add(5);
-  await add(5);
+  await setScore(page, 1, 200);
+  await setScore(page, 5, 200);
   await control(page, 'finish').click();
   const podium = page.locator('.standings tbody tr');
   assert(await podium.first().evaluate(el => el.getAnimations().length > 0));
@@ -1255,7 +1363,7 @@ test('Игрок меняет только своё имя, сохраняет �
   await control(host,'start').click();
   const caption = host.locator('#players .player-nickname').first();
   await caption.getByText(name).waitFor();
-  assert.equal(await control(host, 'score-up-0').getAttribute('aria-label'), name + ', добавить 100 очков');
+  assert.equal(await control(host, 'edit-score-0').getAttribute('aria-label'), name + ', изменить счёт');
   await startTask(host,'card-0-0');
   await control(host,'reveal').click();
   await showAnswers(host);
@@ -1285,4 +1393,66 @@ test('Игрок меняет только своё имя, сохраняет �
   await control(host, 'restart').click();
   await input.waitFor();
   assert.equal(await input.inputValue(), 'Саша М.');
+});
+
+test('Бонус до подсказки на телефоне, обычная цена после неё и мгновенная подсказка офлайн', async t => {
+  const {base,browser,host} = await startGame(t);
+  const first = await browser.newPage({viewport:{width:375,height:812}});
+  const second = await browser.newPage();
+  const offline = await browser.newPage({offline:true});
+  const q = {id:'test',points:300,prompt:'Какой фрукт?',hint:'Оранжевый цитрус',answer:'Мандарин'};
+  const pack = {schemaVersion:1,title:'Бонус',rounds:[{title:'Раунд',categories:[{title:'Праздник',questions:[q]}]}]};
+  await offline.goto(require('node:url').pathToFileURL(join(__dirname,'..','index.html')).href);
+  for (const page of [host,offline]) {
+    await control(page,'settings').click();
+    await control(page,'question-seconds').fill('11');
+    await control(page,'quiz-file').setInputFiles({name:'quiz.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(pack))});
+    await control(page,'save-settings').click();
+  }
+  await startTask(offline,'card-0-0');
+  assert.equal(await offline.locator('.question-note').textContent(),q.hint);
+  await control(offline,'reveal').click();
+  await showAnswers(offline,'Начислить баллы');
+  assert.equal(await control(offline,'mark').first().textContent(),'Засчитать +300');
+
+  for (const [i,player] of [first,second].entries()) {
+    player.setDefaultTimeout(10000);
+    await player.goto(base+'/play');
+    await control(player,'hero-'+i).click();
+    await player.getByText('Вы в игре').waitFor();
+  }
+  await control(host,'start').click();
+  await startTask(host,'card-0-0');
+  await first.locator('.question-note').filter({hasText:'+50%'}).waitFor();
+  assert(!((await (await first.request.get(base+'/api/play')).text()).includes(q.hint)));
+  await control(first,'answer').fill(q.answer);
+  await control(first,'send-answer').click();
+  await first.locator('#saved').filter({hasText:'+150'}).waitFor();
+  await control(second,'answer').fill(q.answer);
+  await first.reload();
+  await first.locator('#saved').filter({hasText:'+150'}).waitFor();
+  await Promise.all([host,first,second].map(page=>page.getByText(q.hint,{exact:true}).waitFor()));
+  assert.equal(await control(second,'answer').inputValue(),q.answer);
+  await control(second,'send-answer').click();
+  await second.getByText('Ответ отправлен').waitFor();
+  await control(host,'reveal').click();
+  await showAnswers(host);
+  const buttons = control(host,'mark');
+  assert.deepEqual(await buttons.allTextContents(),['Засчитать +300 +150 бонус','Засчитать +300']);
+  assert.equal(await host.locator('.review-card small').textContent(),'До подсказки · всего 450 очков (+50%)');
+  await buttons.first().click();
+  await host.getByText('450 очк.',{exact:true}).waitFor();
+  await buttons.last().click();
+  await host.getByText('300 очк.',{exact:true}).waitFor();
+  await control(host,'review-board').click();
+  await first.getByText('Ваш счёт · 450').waitFor();
+  await second.getByText('Ваш счёт · 300').waitFor();
+  await control(host,'finish').click();
+  for (const page of [host,first,second]) {
+    await page.locator('.standings .round-bonus').first().waitFor();
+    assert.deepEqual(await page.locator('.standings .round-bonus').allTextContents(),['+150','0']);
+    assert.deepEqual(await page.locator('.standings .gain').allTextContents(),['+450','+300']);
+  }
+  await first.reload();
+  await first.locator('.standings [aria-current] .round-bonus').filter({hasText:'+150'}).waitFor();
 });

@@ -13,9 +13,24 @@ async function request(data) {
   return response.json();
 }
 const nameHint = 'Оставьте поле пустым, чтобы играть под именем героя.';
+function roundBoard(s) {
+  const title = s.round.replace(/^Раунд\s+\d+\.\s+/i, '');
+  const rows = s.topics.map(({ title, cards }) => {
+    const prices = cards.map(({ points, played }) =>
+      `<li class="price${played ? ' played' : ''}" aria-label="${points} очков${played ? ', сыграно' : ''}">
+        <span>${points}</span>${played ? '<small aria-hidden="true">✓</small>' : ''}
+      </li>`).join('');
+    return `<div class="topic">${html(title)}</div><ul aria-label="${html(title)}">${prices}</ul>`;
+  }).join('');
+  return `<section id="round-board" aria-label="Вопросы раунда">
+    <p class="cover-kicker">Раунд ${s.roundIndex + 1} из ${s.roundCount}</p>
+    <h2 class="pack-text">${html(title)}</h2>
+    <div class="board-grid">${rows}</div>
+  </section>`;
+}
 function board(s) {
   const { name, nickname } = s.heroes[s.hero];
-  return `<h2>Вы в игре</h2>
+  return `<div id="round-info"></div>
     <form id="name-form">
       <label for="player-name">Ваше имя в игре</label>
       <input id="player-name" data-tid="player-name" name="nickname" autocomplete="nickname"
@@ -23,7 +38,7 @@ function board(s) {
       <button class="primary" type="submit" data-tid="save-name" disabled>Сохранить</button>
       <small id="name-hint" role="status">${nameHint}</small>
     </form>
-    <p>Когда ведущий откроет вопрос, здесь появится поле для ответа.</p>
+    <p class="waiting">Когда ведущий откроет вопрос, здесь появится поле для ответа.</p>
     <p class="own-score" aria-live="polite"></p>`;
 }
 const draftKey='quiz-v2-answer-draft' + location.pathname.slice('/play'.length);
@@ -46,6 +61,14 @@ function answerTrack(s) {
   return answerMediaPair(s.media);
 }
 
+function answerFeedback(s, value) {
+  if (value.trim() !== s.ownAnswer) {
+    if (s.ownBonus && s.question.hint) return 'Отправите исправление — бонус сгорит';
+    return s.ownAnswer ? 'Изменения ещё не отправлены' : 'Черновик · ещё не отправлен';
+  }
+  if (s.ownBonus) return 'Ответ отправлен до подсказки · +' + s.ownBonus + ' за верный ответ';
+  return s.ownAnswer ? 'Ответ отправлен' : s.phase === 'open' ? '' : 'Ответ не отправлен';
+}
 function card(s) {
   const q=s.question;
   let body='<p class="caption">'+html(q.category)+' · '+q.points+' очков</p>';
@@ -68,7 +91,7 @@ function card(s) {
   {
     const open=s.phase==='open';
     const value=open?readDraft(s):s.ownAnswer || '';
-    const feedback=value!==s.ownAnswer?'Черновик · ещё не отправлен':s.ownAnswer?'Ответ отправлен':open?'':'Ответ не отправлен';
+    const feedback=answerFeedback(s,value);
     body+='<form id="answer-form"><label for="answer">Ваш ответ</label><textarea maxlength="500" id="answer" data-tid="answer" '+(open?'':'disabled')+'>'+html(value)+'</textarea>'+
       (open?'<button class="primary" type="submit" data-tid="send-answer" disabled>Отправить ответ</button>':'')+
       '<p class="feedback" role="status" id="saved">'+feedback+'</p></form>';
@@ -78,6 +101,7 @@ function card(s) {
 function clock() {
   if(state?.phase!=='open') return;
   const left=Math.max(0,remainingUntil-performance.now());
+  updateQuestionHint(scene,state.question,left);
   const progress=document.querySelector('#progress');
   if(progress) progress.update(state.question.duration,left);
   const input=document.querySelector('#answer');
@@ -92,7 +116,7 @@ function clock() {
 function apply(s) {
   if(state && s.revision<state.revision)return;
   const phase=s.hero===null?'choose':s.phase;
-  const key=[phase,s.question?.turn,s.roundIndex ?? s.round,s.hero].join('|');
+  const key=[phase,s.question?.turn,s.roundIndex ?? 0,s.hero].join('|');
   const fresh=key!==layout;
   if(phase==='open'){
     const deadline=performance.now()+s.question.deadline-s.now;
@@ -128,11 +152,11 @@ function apply(s) {
     choices.innerHTML=s.heroes.map((h,i)=>'<button class="plain hero" data-action="join" data-tid="hero-'+i+'" data-hero="'+i+'" '+(h.taken?'disabled':'')+'>'+portrait(i)+html(h.name)+(h.taken?' · занят':'')+'</button>').join('');
     document.querySelector('#return-help').hidden=!s.heroes.some(h=>h.taken);
   }
-  if(!fresh && phase==='open' && s.ownAnswer!==prior.ownAnswer){
+  if(!fresh && phase==='open' && (s.ownAnswer!==prior.ownAnswer || s.question.hint!==prior.question.hint)){
     const input=document.querySelector('#answer');
     if(input.value===prior.ownAnswer)input.value=s.ownAnswer;
     rememberDraft(s,input.value);
-    document.querySelector('#saved').textContent=input.value.trim()===s.ownAnswer?'Ответ отправлен':'Изменения ещё не отправлены';
+    document.querySelector('#saved').textContent=answerFeedback(s,input.value);
   }
   const player = s.heroes[s.hero];
   if(prior?.hero!==s.hero || prior?.heroes[s.hero]?.nickname!==player?.nickname) {
@@ -142,6 +166,7 @@ function apply(s) {
     const input = scene.querySelector('#player-name');
     if (input && input.form.querySelector('button').disabled) input.value = player.nickname || '';
   }
+  if(phase==='board')scene.querySelector('#round-info').innerHTML=s.topics ? roundBoard(s) : '<h2>Вы в игре</h2>';
   if(phase!=='choose' && s.standings)renderStandings(scene,s,fresh);
   const ownScore=scene.querySelector('.own-score');
   if(ownScore)ownScore.textContent='Ваш счёт · '+s.heroes[s.hero].score;
@@ -171,7 +196,7 @@ scene.addEventListener('input',event=>{
   }
   if(event.target.id!=='answer')return;
   rememberDraft(state,event.target.value);
-  document.querySelector('#saved').textContent=event.target.value.trim()===state.ownAnswer && state.ownAnswer ? 'Ответ отправлен' : '';
+  document.querySelector('#saved').textContent=answerFeedback(state,event.target.value);
   clock();
 });
 scene.addEventListener('submit',async event=>{
@@ -209,10 +234,10 @@ scene.addEventListener('submit',async event=>{
   try{
     apply(await request({action:'answer',turn,text}));
     if(form.isConnected && state.phase==='open' && state.question.turn===turn)rememberDraft(state,form.elements.answer.value);
-    status.textContent=form.elements.answer.value.trim()===text ? 'Ответ отправлен' : 'Изменения ещё не отправлены';
+    if (form.isConnected) status.textContent=answerFeedback(state,form.elements.answer.value);
   }catch(error){
     if(state.question?.turn===turn && state.ownAnswer===text){
-      status.textContent=form.elements.answer.value.trim()===text?'Ответ отправлен':'Изменения ещё не отправлены';
+      status.textContent=answerFeedback(state,form.elements.answer.value);
     }else{
       status.textContent=error instanceof TypeError || error.name==='TimeoutError' ? 'Нет подтверждения. Проверьте связь и попробуйте ещё раз.' : error.message;
     }

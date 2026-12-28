@@ -4,6 +4,35 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
 
+test('На сенсорном экране карандаш виден сразу, Enter сохраняет счёт, Esc и отмена оставляют его прежним', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, hasTouch: true, viewport: { width: 320, height: 568 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(pathToFileURL(join(__dirname, '..', 'index.html')).href);
+  await page.locator('[data-tid="board"]').tap();
+  const edit = page.getByRole('button', { name: 'Лиса, изменить счёт' });
+  const input = page.getByLabel('Счёт · Лиса', { exact: true }).and(page.locator('input'));
+  assert.equal(await edit.evaluate(el => getComputedStyle(el).opacity), '1');
+  await edit.tap();
+  assert.equal(await input.inputValue(), '0');
+  await input.fill('');
+  await input.press('Enter');
+  assert(await input.isVisible());
+  await input.fill('175');
+  await input.press('Enter');
+  await page.reload();
+  await edit.tap();
+  assert.equal(await input.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), '175');
+  await input.fill('42');
+  await input.press('Escape');
+  await edit.tap();
+  assert.equal(await input.inputValue(), '175');
+  await input.fill('0');
+  await page.getByRole('button', { name: 'Отмена' }).tap();
+  assert.equal(await page.locator('.score-number').first().textContent(), '175');
+});
+
 test('Офлайн кнопки стоят в два столбца справа от счёта, громкость доступна на обложке и табло', async t => {
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());

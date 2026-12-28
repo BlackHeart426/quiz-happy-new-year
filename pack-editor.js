@@ -17,7 +17,9 @@ const titleInput = document.querySelector('#pack-title');
 let pack = null, files = new Map(), urls = [], serial = 0;
 let sourceSnapshot = null;
 const addedFiles = new Set();
-const localPack = document.documentElement.hasAttribute('data-local-pack') ? {name:'novogodniy-kviz'} : null;
+const localData = document.documentElement.dataset.localPack;
+const library = localData && JSON.parse(decodeURIComponent(localData));
+const localPack = library ? {name:library.id} : null;
 const canWrite = !!localPack || typeof window.showDirectoryPicker === 'function';
 if (!canWrite) {
   saveFile.hidden = true;
@@ -128,6 +130,7 @@ function questionCard(q,topic,index) {
     button('Удалить вопрос',()=>{topic.questions.splice(index,1);render();},'danger small'));
   const fields=node('div',{class:'fields'},field('Вопрос',q.prompt,v=>q.prompt=v,{multiline:true}),field('Правильный ответ',q.answer,v=>q.answer=v,{multiline:true}));
   return node('article',{class:'question',dataset:{tid:'editor-question'}},head,fields,
+    field('Подсказка (необязательно)',q.hint || '',v=>q.hint=v),
     mediaEditor(q,'questionMedia','До ответа'),mediaEditor(q,'answerMedia','После ответа'));
 }
 function topicView(topic,round,index,tab) {
@@ -279,7 +282,10 @@ function references(data = pack) {
 }
 function checkPack() {
   const output=structuredClone(pack);
-  for(const round of output.rounds)for(const topic of round.categories)for(const q of topic.questions)if(!q.title?.trim())delete q.title;
+  for(const round of output.rounds)for(const topic of round.categories)for(const q of topic.questions) {
+    if(!q.title?.trim()) delete q.title;
+    if(!q.hint?.trim()) delete q.hint;
+  }
   const json=JSON.stringify(output,null,2)+'\n';
   globalThis.parseQuizPack(json);
   return json;
@@ -289,7 +295,7 @@ function download(blob,name) {
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function localFile(path, body) {
-  const response = await fetch('/pack?file='+encodeURIComponent(path), {
+  const response = await fetch('/pack?'+new URLSearchParams({id:localPack.name, file:path}), {
     method:body === undefined ? 'GET' : 'PUT', headers:{'X-Quiz-Editor':'1'}, body
   });
   if (response.status===404) throw new DOMException('Файл «'+path+'» не найден.', 'NotFoundError');
@@ -474,7 +480,7 @@ function sameValue(a,b) {
   return ak.length===bk.length && ak.every(k=>Object.hasOwn(b,k) && sameValue(a[k],b[k]));
 }
 const fieldNames = {
-  title:'Название', prompt:'Вопрос', answer:'Ответ', points:'Баллы', background:'Фон',
+  title:'Название', prompt:'Вопрос', hint:'Подсказка', answer:'Ответ', points:'Баллы', background:'Фон',
   rounds:'Раунды', categories:'Темы', questions:'Вопросы', questionMedia:'До ответа', answerMedia:'После ответа'
 };
 
@@ -776,9 +782,14 @@ saveZip.addEventListener('click',async()=>{
 });
 
 if (localPack) {
-  document.querySelector('.toolbar').remove();
+  const current = library.choices.find(item => item.id === library.id);
+  document.title = current.title + ' · Редактор';
+  document.querySelector('.topbar span').textContent = current.title;
+  document.querySelector('.toolbar').replaceChildren(...library.choices.map(({id,title}) =>
+    node('a', { class:id === library.id ? 'upload' : 'secondary', href:'/?id='+encodeURIComponent(id), text:title })
+  ));
   document.querySelector('.back').replaceWith(node('span',{text:'Локальный редактор'}));
-  document.querySelector('.intro p:last-child').textContent = 'Общий пак открыт на этом компьютере. Сохраняйте вопросы и вложения кнопкой «Сохранить пак» или сочетанием ⌘ + S.';
+  document.querySelector('.intro p:last-child').textContent = 'Сохранение изменит только папку «'+library.id+'». Нажмите «Сохранить пак» или ⌘ + S.';
   message('Открываем общий пак…');
   openPack(localPack,null,['quiz.json'],'quiz.json').catch(error=>message('Не удалось загрузить общий пак. '+error.message,true));
 } else if (location.protocol==='file:') {

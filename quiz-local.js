@@ -2,11 +2,16 @@ function createLocalSession(update) {
   const key = 'winter-quiz.game-session' + (globalThis.quizPackVersion ? '.' + globalThis.quizPackVersion : '');
   let game;
   let packId = 0;
+  const library = globalThis.quizPacks || [];
+  const packList = library.map(({id, pack}) => ({id, title: pack.title}));
+  let builtin = library[0];
 
   function restore(questionSeconds) {
     try {
       const saved = JSON.parse(sessionStorage.getItem(key));
       if (!saved?.pack?.rounds?.[saved.roundIndex]?.topics || !['cover', 'board', 'card', 'results', 'finish'].includes(saved.screen)) return;
+      const entry = library.find(item => item.id === saved.builtinId);
+      if (saved.builtinId && (!entry || entry.version !== saved.builtinVersion)) return;
       const restored = new QuizGame(saved.pack, { online: false });
       restored.roundIndex = saved.roundIndex;
       // В старых сохранениях после первого раунда неизвестен стартовый счёт.
@@ -25,6 +30,7 @@ function createLocalSession(update) {
         restored.open(card.id, saved.questionDuration || questionSeconds, saved.questionDeadline || undefined);
         if (saved.cardPhase === 'review' || saved.revealed) restored.phase = 'review';
       } else if (saved.screen === 'finish' || saved.screen === 'results') restored.phase = saved.screen;
+      builtin = entry ?? (saved.builtinId === undefined && JSON.stringify(saved.pack) === JSON.stringify(library[0]?.pack) ? library[0] : null);
       return restored;
     } catch { /* Повреждённое сохранение не мешает начать новую игру. */ }
   }
@@ -33,7 +39,8 @@ function createLocalSession(update) {
     const { current, pack, roundIndex, phase, used, awards, adjustments } = game;
     try {
       sessionStorage.setItem(key, JSON.stringify({
-        pack, roundIndex, row: current?.row, col: current?.col, screen: gameScreen(state),
+        pack, builtinId: builtin?.id ?? null, builtinVersion: builtin?.version,
+        roundIndex, row: current?.row, col: current?.col, screen: gameScreen(state),
         played: [...used], awards: [...awards], adjustments, previousStandings: game.previousStandings,
         questionDeadline: current?.deadline,
         questionDuration: game.duration, cardPhase: phase
@@ -43,8 +50,8 @@ function createLocalSession(update) {
 
   function publish(files) {
     const state = game.snapshot({ host: true });
-    if (state.started) save(state);
-    update({ ...state, packId }, files);
+    if (state.started || packId) save(state);
+    update({ ...state, packId, builtinId: builtin?.id, packList }, files);
   }
 
   return {
@@ -58,9 +65,19 @@ function createLocalSession(update) {
     },
     load(pack, source, files) {
       game.reset(pack);
+      builtin = null;
       game.started = true;
       packId++;
       publish(files);
+    },
+    selectPack(id) {
+      if (id === builtin?.id) return;
+      const entry = library.find(item => item.id === id);
+      if (!entry) throw new Error('Такого пака нет в списке.');
+      game.reset(entry.pack);
+      builtin = entry;
+      packId++;
+      publish();
     }
   };
 }

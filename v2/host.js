@@ -32,11 +32,42 @@ function createOnlineSession(update) {
     poll();
   }
 
+  async function showInviteQR(counter, url) {
+    try {
+      const { renderSVG } = await import('/uqr.js');
+      const figure = document.createElement('figure');
+      figure.className = 'lobby-qr';
+      figure.innerHTML = renderSVG(url, { ecc: 'M', border: 4 }) +
+        '<figcaption>Войти с телефона</figcaption>';
+      figure.querySelector('svg').setAttribute('role', 'img');
+      figure.querySelector('svg').setAttribute('aria-label', 'QR-код для входа в игру');
+      counter.before(figure);
+    } catch (error) {
+      console.warn('Не удалось показать QR-код приглашения', error);
+    }
+  }
+
+  function updateLobby(count) {
+    const counter = content.querySelector('.lobby-count');
+    if (!counter) return;
+    counter.textContent = count ? 'Подключились · ' + count + ' из ' + state.heroes.length : 'Ожидаем участников';
+    let roster = content.querySelector('.lobby-players');
+    if (!roster) {
+      if (state.invites[0]) showInviteQR(counter, state.invites[0]);
+      roster = document.createElement('ul');
+      roster.className = 'lobby-players';
+      roster.setAttribute('aria-label', 'Участники игры');
+      counter.after(roster);
+    }
+    roster.innerHTML = state.heroes.map(({ taken, nickname, name }, i) => taken
+      ? `<li class="lobby-player">${portrait(i)}<span>${escapeHtml(nickname || name)}</span></li>`
+      : '').join('');
+  }
+
   function updateInvitation() {
     const count = state.heroes.filter(h=>h.taken).length;
     const status = 'Выбрали героя: ' + count + ' из ' + state.heroes.length;
-    const lobby = content.querySelector('.lobby-count');
-    if (lobby) lobby.textContent = count ? 'Подключились · ' + count + ' из ' + state.heroes.length : 'Ожидаем участников';
+    updateLobby(count);
     invitation.querySelector('#roster-count').textContent = status;
     const links = invitation.querySelector('#links');
     if (links.childElementCount) return;
@@ -112,12 +143,21 @@ function createOnlineSession(update) {
     if (!state) return;
     if (id==='invite') { invitation.showModal(); return; }
     if (id==='copy') {
+      const label = button.textContent;
+      button.disabled = true;
       try {
         await navigator.clipboard.writeText(state.invites[button.dataset.index]);
         button.textContent='Скопировано';
-      } catch { button.textContent='Выделите ссылку'; }
-      setTimeout(()=>{button.textContent='Скопировать';},2000);
-      return;
+        setTimeout(() => {
+          button.textContent = label;
+          button.disabled = false;
+        }, 2000);
+      } catch {
+        button.disabled = false;
+        if (!invitation.open) invitation.showModal();
+        const link = invitation.querySelectorAll('#links a')[button.dataset.index];
+        window.getSelection().selectAllChildren(link);
+      }
     }
   }
 
@@ -148,5 +188,5 @@ function createOnlineSession(update) {
     }
   }
 
-  return { connect, invite, load, send };
+  return { connect, invite, load, send, selectPack: id => submit({action:'select-pack', id}) };
 }

@@ -27,6 +27,30 @@ a {color:var(--gold);overflow-wrap:anywhere}
 .choices .hero {padding:10px 14px}
 .portrait {--portrait-size:46px}
 .own-score {margin-top:16px;color:var(--gold);font-size:22px;font-weight:600}
+main:has(#round-board) {padding-block:8px}
+main:has(#round-board) :is(header,.waiting) {display:none}
+#scene:has(#round-board) {display:grid;grid-template-columns:minmax(0,1fr)}
+#scene:has(#round-board) #name-form {order:1}
+#round-board {margin:18px auto 0;max-width:680px}
+#round-board .cover-kicker {margin-bottom:6px}
+#round-board h2 {margin:0 0 14px}
+#round-board .board-grid {grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px}
+#round-board .topic {text-align:left;font-size:clamp(15px,2vw,20px);padding:0}
+#round-board ul {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(60px,100%),1fr));
+  gap:7px;margin:0;padding:0;list-style:none
+}
+#round-board .price {
+  min-height:clamp(36px,5.5svh,54px);border-radius:8px;flex-direction:row;
+  font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#round-board .price span {font-size:clamp(16px,28cqi,24px)}
+#round-board .played {gap:3px;background:#102944;color:#c2d0df;border-color:#456079;box-shadow:none;filter:none}
+#round-board .played small {position:static;flex:none;background:#296556}
+@media(max-width:700px) {
+  #round-board .board-grid {grid-template-columns:minmax(0,1fr);gap:6px}
+  #round-board .topic:not(:first-child) {margin-top:6px}
+}
 #name-form {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px;
   width:min(100%,390px); margin:22px auto 26px; text-align:left;

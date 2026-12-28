@@ -30,9 +30,34 @@ globalThis.QuizGame = class QuizGame {
     check(card && (!this.online || !this.used.has(id)), 409, 'Вопрос недоступен.');
     check(Number.isInteger(seconds) && seconds >= 1 && seconds <= 600, 400, 'Укажите от 1 до 600 секунд.');
     this.duration = seconds;
-    this.current = { row, col, card, category: topic.title, turn: this.online ? crypto.randomUUID() : id, deadline, answers: {} };
+    this.current = { row, col, card, category: topic.title, turn: this.online ? crypto.randomUUID() : id, deadline, answers: {}, bonuses: {} };
     this.started = true;
     this.phase = 'open';
+  }
+
+  get hintAt() {
+    // Первая секунда вычитается сразу. Делим пополам фактическое время на ответ.
+    return this.online && this.current?.card.hint ? this.current.deadline - (this.duration - 1) * 500 : null;
+  }
+
+  hintBonus(now) {
+    const hintAt = this.hintAt;
+    return hintAt !== null && now < hintAt ? this.current.card.points / 2 : 0;
+  }
+
+  submitAnswer(hero, turn, text) {
+    const { current } = this;
+    const now = Date.now();
+    check(this.phase === 'open' && turn === current.turn && now < current.deadline, 409, 'Приём ответов закрыт.');
+    check(typeof text === 'string' && text.length <= 500, 400, 'До 500 символов на ответ.');
+    const answer = text.trim();
+    check(answer, 400, 'Введите ответ.');
+    // Повтор запроса при потере связи не меняет время приёма того же ответа.
+    if (answer === current.answers[hero]) return;
+    current.answers[hero] = answer;
+    const bonus = this.hintBonus(now);
+    if (bonus) current.bonuses[hero] = bonus;
+    else delete current.bonuses[hero];
   }
 
   act(data) {
@@ -44,9 +69,11 @@ globalThis.QuizGame = class QuizGame {
         check(phase === 'board', 409, 'Обновите табло.');
         this.started = true;
         break;
-      case 'adjust':
-        check(validHero && [100, -100].includes(data.delta), 400, 'Неверная поправка счёта.');
-        this.adjustments[data.hero] += data.delta;
+      case 'set-score':
+        check(this.started && phase === 'board' && data.round === this.roundIndex, 409, 'Обновите табло.');
+        check(validHero && heroes[data.hero].taken, 400, 'Выберите участника.');
+        check(typeof data.score === 'number' && Number.isSafeInteger(data.score * 2), 400, 'Неверный счёт.');
+        this.adjustments[data.hero] += data.score - this.scores()[data.hero];
         break;
       case 'open':
         check(phase === 'board' && data.round === this.roundIndex, 409, 'Обновите табло.');
@@ -65,7 +92,7 @@ globalThis.QuizGame = class QuizGame {
         if (data.correct === marked.has(data.hero)) break;
         if (data.correct) marked.add(data.hero);
         else marked.delete(data.hero);
-        if (marked.size) this.awards.set(id, { players: [...marked], points });
+        if (marked.size) this.awards.set(id, { players: [...marked], points, bonuses: current.bonuses });
         else this.awards.delete(id);
         break;
       }
@@ -86,7 +113,11 @@ globalThis.QuizGame = class QuizGame {
         this.phase = 'board';
         break;
       case 'restart':
-        check(phase === 'finish', 409, 'Игра ещё идёт.');
+        if (data.fromBoard) {
+          check(this.started && phase === 'board' && data.round === this.roundIndex, 409, 'Обновите табло.');
+        } else {
+          check(phase === 'finish', 409, 'Игра ещё идёт.');
+        }
         this.reset(this.pack);
         break;
       default: check(false, 400, 'Неизвестное действие.');
@@ -96,12 +127,26 @@ globalThis.QuizGame = class QuizGame {
   scores() {
     const scores = [...this.adjustments];
     for (const award of this.awards.values()) {
-      for (const player of award.players) scores[player] += award.points;
+      for (const player of award.players) scores[player] += award.points + (award.bonuses?.[player] || 0);
     }
     return scores;
   }
 
+  roundBonuses() {
+    if (!this.online) return;
+    const cards = this.pack.rounds[this.roundIndex].topics.flatMap(topic => topic.cards);
+    const bonuses = this.heroes.map(() => 0);
+    for (const card of cards) {
+      const award = this.awards.get(card.id);
+      if (!award) continue;
+      // В bonuses есть и ранние ответы, которые ведущий не засчитал.
+      for (const hero of award.players) bonuses[hero] += award.bonuses[hero] || 0;
+    }
+    if (cards.some(card => card.hint) || bonuses.some(Boolean)) return bonuses;
+  }
+
   standings(scores) {
+    const bonuses = this.roundBonuses();
     const previous = new Map(this.previousStandings?.map(row => [row.hero, row]));
     // Новые участники стартуют после тех, кто уже был в таблице.
     const players = new Set([...previous.keys(), ...scores.keys()]);
@@ -111,7 +156,7 @@ globalThis.QuizGame = class QuizGame {
       if (!this.heroes[hero].taken && !score) continue;
       const old = previous.get(hero);
       rows.push({
-        hero, score, order: rows.length, previousRank: old?.rank,
+        hero, score, roundBonus: bonuses?.[hero], order: rows.length, previousRank: old?.rank,
         gained: this.previousStandings === null ? null : score - (old?.score ?? 0)
       });
     }
@@ -134,8 +179,14 @@ globalThis.QuizGame = class QuizGame {
       prompt: current.card.prompt, title: current.card.title, duration, deadline: current.deadline,
       media: media(current.card.questionMedia, 'question-attachment')
     };
+    const now = Date.now();
+    if (phase === 'open' && current.card.hint) {
+      const bonus = this.hintBonus(now);
+      if (bonus) Object.assign(question, {hintAt: this.hintAt, hintBonus: bonus});
+      else question.hint = current.card.hint;
+    }
     const scores = this.scores();
-    const result = { phase, now: Date.now(), title: pack.title, round: pack.rounds[roundIndex].title, question, hero,
+    const result = { phase, now, title: pack.title, round: pack.rounds[roundIndex].title, question, hero,
       heroes: heroes.map((participant, i) => ({ ...participant, score: scores[i] }))
     };
     if (phase === 'results' || phase === 'finish') {
@@ -157,10 +208,18 @@ globalThis.QuizGame = class QuizGame {
       }
       if (phase === 'review') {
         result.answers = current.answers;
+        result.bonuses = current.bonuses;
         result.marked = this.awards.get(current.card.id)?.players || [];
       }
+    } else if (hero != null && phase === 'board' && this.started) {
+      result.roundIndex = roundIndex;
+      result.roundCount = pack.rounds.length;
+      result.topics = pack.rounds[roundIndex].topics.map(({ title, cards }) => ({
+        title, cards: cards.map(({ id, points }) => ({ points, played: this.used.has(id) }))
+      }));
     } else if (hero != null && current) {
       result.ownAnswer = current.answers[hero] || '';
+      result.ownBonus = current.bonuses[hero] || 0;
     }
     if (phase === 'review' && (host || hero != null)) {
       result.correct = current.card.answer;

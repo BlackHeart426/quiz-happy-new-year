@@ -5,6 +5,65 @@
 #links a {color:var(--gold); font-size:14px; overflow-wrap:anywhere; text-align:left}
 #links button {padding:8px 10px; color:var(--gold)}
 #roster-count {margin-top:10px; font-size:14px; color:var(--gold)}
+/* Сохраняем положение заголовка и старта. На низком экране верхний отступ сжимается. */
+main:has(.lobby-copy) {
+  --copy-height: 40px;
+  --copy-gap: 14px;
+}
+main:has(.lobby-copy)::before {
+  content: ""; flex: 0 1 calc(var(--copy-height) + var(--copy-gap));
+}
+.lobby-copy {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  margin: var(--copy-gap) auto 0; min-height: var(--copy-height); min-width: 190px; color: var(--gold);
+}
+.lobby-copy::before {
+  content: ""; width: 10px; height: 12px; border: 1.5px solid; border-radius: 3px;
+  box-shadow: -3px -3px 0 -1px var(--night), -3px -3px 0 0 currentColor;
+}
+.lobby-copy:hover { border-color: var(--gold); background: var(--night) }
+.lobby { position: relative; --qr-size: clamp(156px, 15vw, 204px) }
+.lobby-qr {
+  position: absolute; right: 0; margin-top: 16px; width: var(--qr-size);
+  color: var(--gold); font-size: 15px; font-weight: 600;
+}
+.lobby-qr svg {
+  display: block; width: 100%; aspect-ratio: 1; shape-rendering: crispEdges;
+  border-radius: 12px; box-shadow: 0 0 0 2px var(--gold);
+}
+.lobby-qr figcaption { margin-top: 10px }
+@media (max-height: 540px) {
+  .lobby { --qr-size: 128px }
+  .lobby-qr { font-size: 13px }
+}
+@media (max-width: 800px) and (min-height: 541px), (max-width: 580px) {
+  main:has(.lobby-copy)::before { display: none }
+  .lobby-qr { position: static; margin: 20px auto 0; width: clamp(128px, 24svh, 188px) }
+}
+.lobby-players {
+  --portrait-size: clamp(44px, 6svh, 60px);
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 10px;
+  margin: 0 auto 24px; padding: 0; list-style: none;
+}
+.lobby-players:empty { display: none }
+@media (min-width: 801px) and (min-height: 541px) {
+  .lobby:has(.lobby-qr) .lobby-players { max-width: calc(100% - 2 * var(--qr-size) - 32px) }
+  .lobby:has(.lobby-qr) .lobby-players:has(:nth-child(4)) {
+    max-width: calc(100% - var(--qr-size) - 24px); margin-left: 0;
+  }
+}
+/* На телефоне новые участники не сдвигают кнопки за нижний край экрана. */
+@media (max-width: 800px), (max-height: 540px) {
+  .lobby:has(.lobby-qr) { display: grid; justify-items: center }
+  .lobby-qr { grid-row: 2 }
+  .lobby:has(.lobby-qr) .lobby-players { order: 1; margin: 20px auto 0 }
+}
+.lobby-player {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  width: clamp(84px, 10vw, 124px); overflow-wrap: anywhere;
+  font-size: clamp(14px, 1.25vw, 18px); font-weight: 600; line-height: 1.2;
+}
+.lobby-players:has(:nth-child(6)) .lobby-player { width: 82px; font-size: 14px }
 .connected .portrait {position:relative}
 .connected .portrait::before {
   content:""; position:absolute; top:2%; right:3%; width:18%; aspect-ratio:1;
@@ -48,16 +107,13 @@ footer:has(#players:not([hidden]) > :nth-child(7 of .connected)) {
   .player-total { display: grid; width:100% }
   .player-nickname { grid-row:auto; font-size:11px }
   .score-number { margin: 0; font-size: clamp(13px, 1.15vw, 16px) }
-  .score-steps { grid-template-columns: repeat(2, 24px) }
-  .score-steps button { width: 24px }
-
   @media (hover: hover) and (pointer: fine) {
-    .player-total { grid-template-rows: minmax(48px, auto) auto; align-items: center }
-    .score-steps {
-      position: absolute; top: 0; right: 0; grid-template-columns: 1fr; gap: 0;
-      border-radius: 6px; background: var(--night);
+    .edit-score {
+      position: absolute; top: calc(var(--portrait-size) - 23px); right: 0;
+      width: 24px; height: 24px; border-radius: 50%; border: 1px solid #bc955b;
+      background: var(--night); outline-offset: -2px;
     }
-    .score-steps button { height: 24px }
+    .edit-score:is(:hover, :focus-visible) { background: #23415d }
   }
 }
 .settings-invite { margin-bottom:16px }

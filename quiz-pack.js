@@ -37,7 +37,8 @@ function parseQuizPack(source) {
         return { type: item.type, src: path(item.src, field + '.' + name + '.src'), label: item.label == null ? 'Вложение ' + (i + 1) : text(item.label, field + '.' + name + '.label') };
       });
     }
-    return { id, title: q.title == null ? '' : text(q.title, field + '.title'), prompt, answer, points: q.points, questionMedia: attachments('questionMedia'), media: attachments('answerMedia') };
+    const hint = q.hint == null ? '' : text(q.hint, field + '.hint');
+    return { id, title: q.title == null ? '' : text(q.title, field + '.title'), hint, prompt, answer, points: q.points, questionMedia: attachments('questionMedia'), media: attachments('answerMedia') };
   }
 
   const rounds = list(data.rounds, 'rounds').map((r, i) => {
@@ -313,13 +314,28 @@ function setupVideoControls(screen, video, togglePlayback) {
   });
 }
 
+function updateQuestionHint(root, card, remainingMs) {
+  if (!card.hint && !card.hintAt) return;
+  const slot = root.querySelector('.question-hint');
+  if (!slot) return;
+  let text = card.hint;
+  if (!text) {
+    const seconds = Math.ceil((remainingMs - (card.deadline - card.hintAt)) / 1000);
+    text = seconds > 0
+      ? `До подсказки ${seconds} с · ${card.points + card.hintBonus} очков (+50%)`
+      : 'Открываем подсказку…';
+  }
+  if (slot.textContent !== text) slot.textContent = text;
+}
+
 function questionPanel(card, {hasQuestionMedia, media, answer, answerLabel = 'Ответ'}, escape) {
   const layout = questionLayout(card, hasQuestionMedia);
   const {caption, text, style} = layout;
   const {heading, detail} = splitQuestion(layout.heading || '');
   const title = heading ? '<h1 class="question-heading">' + escape(heading) + '</h1>' : '';
-  const note = [caption, detail].filter(Boolean).join(' · ');
-  const hint = note ? '<p class="question-note">' + escape(note) + '</p>' : '';
+  const note = [caption, detail].filter(Boolean).map(escape);
+  if (card.hint || card.hintAt) note.push('<span class="question-hint"></span>');
+  const hint = note.length ? '<p class="question-note">' + note.join(' · ') + '</p>' : '';
   const clue = text ? '<p class="prompt clue-' + style + '"><span>' + escape(text) + '</span></p>' : '';
   const solution = answer
     ? '<div class="answer-text"><span class="answer-label">' + answerLabel + '</span><h2 tabindex="-1">' + escape(answer) + '</h2></div>' + media

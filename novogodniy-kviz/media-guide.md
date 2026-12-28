@@ -137,11 +137,13 @@
 
 ### Угадай по трём кадрам
 
+В вопросах на 200 и 300 баллов детали сюжетов зашифрованы в коллажах, созданных с помощью ИИ. После ответа появляются англоязычные прокатные постеры.
+
 | Баллы | До ответа | После ответа |
 |---:|---|---|
 | 100 | [2-100.jpg](media/round-4/2-100.jpg) | [Хроники Нарнии](media/round-4/2-100-answer.jpg) · [Источник](https://www.posterazzi.com/chronicles-of-narnia-the-lion-the-witch-and-the-wardrobe-movie-poster-print-27-x-40-item-moveg9653/?srsltid=AfmBOoq3FdaERXw11eiKK3RIXcEbO1MuPKw9g4iQCId8URo4palyK8hF) |
-| 200 | [2-200.jpg](media/round-4/2-200.jpg) | [Дневник Бриджит Джонс](media/round-4/2-200-answer.jpg) · [Источник](https://medium.com/rants-and-raves/bridget-joness-diary-a-modern-romantic-comedy-classic-turns-20-6845495b2695) |
-| 300 | [2-300.jpg](media/round-4/2-300.jpg) | [Социальная сеть](media/round-4/2-300-answer.jpg) · [Источник](https://www.imdb.com/title/tt1285016/mediaviewer/rm869499904/) |
+| 200 | [2-200.jpg](media/round-4/2-200.jpg) | [Добро пожаловать, или Соседям вход воспрещён](media/round-4/2-200-answer.jpg) (2006) · [Постер](https://www.impawards.com/2006/deck_the_halls.html) · [Сюжет](https://www.ivi.tv/watch/110686) |
+| 300 | [2-300.jpg](media/round-4/2-300.jpg) | [Здравствуй, папа, Новый год!](media/round-4/2-300-answer.jpg) (2015) · [Постер](https://www.impawards.com/2015/daddys_home.html) · [Сюжет](https://okko.tv/movie/daddys-home) |
 | 400 | [2-400.jpg](media/round-4/2-400.jpg) | [Рождественские каникулы](media/round-4/2-400-answer.jpg) · [Источник](https://www.movieart.com/national-lampoons-christmas-vacation-1989-29740-movie-poster-27x40-double-sided-folded-chevy-chase-beverly-dangelo-juliette-lewis-randy-quaid-jeremiah-s-chechik-art-by-chris-consani/?srsltid=AfmBOorf2M3y-GbJFdbEFUuOnoa4ZF_eez3nIb2IhRsvdpMf-GgsHiJF) |
 
 ### Продолжи реплику
