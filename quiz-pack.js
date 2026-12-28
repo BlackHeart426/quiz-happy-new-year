@@ -146,7 +146,10 @@ function trackControls(item, escape) {
     <div class="track-bar">
       <button type="button" class="track-play" aria-label="Воспроизвести"></button>
       <span class="track-time">0:00</span>
-      <input class="track-seek" type="range" aria-label="Перемотка" min="0" max="0" step="0.1" value="0" disabled>
+      <span class="track-timeline">
+        <input class="track-seek" type="range" aria-label="Перемотка" min="0" max="0" step="0.1" value="0" disabled>
+        <span class="track-progress" aria-hidden="true"></span>
+      </span>
       <span class="track-duration">–:––</span>
       <button type="button" class="track-mute" aria-label="Выключить звук фрагмента">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -184,6 +187,7 @@ function setupQuizMedia(player, autoplay) {
   if (cover) cover.onerror = () => cover.closest('.photo-mount').remove();
   const playButton = controls.querySelector('.track-play');
   const seek = controls.querySelector('.track-seek');
+  const marker = controls.querySelector('.track-progress');
   const elapsed = controls.querySelector('.track-time');
   const duration = controls.querySelector('.track-duration');
   const mute = controls.querySelector('.track-mute');
@@ -196,12 +200,27 @@ function setupQuizMedia(player, autoplay) {
   function time(seconds) {
     return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
   }
+  // Шаг клавиатуры остаётся 0,1 с, а бегунок следует за точным временем записи.
+  let framePending = false;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  function drawProgress() {
+    const length = player.duration;
+    const fraction = length > 0 ? player.currentTime / length : 0;
+    marker.style.transform = 'translate3d(' + fraction * 100 + '%, 0, 0)';
+    if (framePending || player.paused || !player.isConnected || player.error ||
+        player.readyState < player.HAVE_FUTURE_DATA || reducedMotion.matches) return;
+    framePending = true;
+    requestAnimationFrame(() => {
+      framePending = false;
+      drawProgress();
+    });
+  }
   function progress() {
     const length = Number.isFinite(player.duration) ? player.duration : 0;
     seek.disabled = !length;
     seek.max = length;
     seek.value = player.currentTime;
-    seek.style.setProperty('--played', (length ? player.currentTime / length * 100 : 0) + '%');
+    drawProgress();
     elapsed.textContent = time(player.currentTime);
     duration.textContent = length ? time(length) : '–:––';
     seek.setAttribute('aria-valuetext', elapsed.textContent + ' из ' + duration.textContent);
@@ -236,9 +255,9 @@ function setupQuizMedia(player, autoplay) {
     });
   }
   function togglePlayback() {
-    if (player.paused) return play();
-    player.pause();
-    // Обновляем ползунок до следующего нажатия клавиши, не дожидаясь timeupdate.
+    if (player.paused) play();
+    else player.pause();
+    // При паузе и повторном запуске сразу показываем новую позицию.
     progress();
   }
   if (screen) setupVideoControls(screen, player, togglePlayback);
@@ -261,6 +280,7 @@ function setupQuizMedia(player, autoplay) {
   player.addEventListener('volumechange', sound);
   player.addEventListener('durationchange', progress);
   player.addEventListener('timeupdate', progress);
+  player.addEventListener('playing', drawProgress);
   player.addEventListener('play', update);
   player.addEventListener('pause', update);
   player.addEventListener('ended', update);

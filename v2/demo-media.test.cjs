@@ -45,6 +45,24 @@ async function checkKeyboardSeek(page) {
   });
 }
 
+async function checkSmoothProgress(page) {
+  const moved=await page.locator('.media-stage').evaluate(async stage=>{
+    const media=stage.querySelector('audio, video');
+    const marker=stage.querySelector('.track-progress');
+    // За один шаг перемотки (0,1 с) бегунок проходит несколько позиций.
+    let previous;
+    for(let i=0;i<20;i++) {
+      await new Promise(requestAnimationFrame);
+      const current={time:media.currentTime,x:marker.getBoundingClientRect().left};
+      if(previous && current.time>previous.time && current.time-previous.time<0.1 &&
+          current.x>previous.x && current.x-previous.x<marker.offsetWidth*0.1/media.duration) return true;
+      previous=current;
+    }
+    return false;
+  });
+  assert(moved,'Ползунок движется между десятыми долями секунды');
+}
+
 test('Аудио вопроса запускается без нажатия на плеер офлайн, у ведущего и у игрока', async t=>{
   const {offline,host,player}=await startDemo(t);
   const row=categories.findIndex(c=>c.questions[0].id==='song');
@@ -53,6 +71,7 @@ test('Аудио вопроса запускается без нажатия н�
     const audio=document.querySelector('.question-window audio');
     return audio?.currentTime>0 && !audio.muted && audio.volume>0;
   })));
+  await checkSmoothProgress(offline);
 });
 
 test('Обложка аудио в фоторамке помещается над плеером и управляет воспроизведением', async t=>{
@@ -124,6 +143,7 @@ test('Два демонстрационных видео запускаются 
     assert(bar.y>=picture.y+picture.height && bar.y+bar.height<=frame.y+frame.height,'Панель под экраном внутри телевизора');
     await page.waitForFunction(()=>document.querySelector('.track-seek').valueAsNumber>0);
     assert(await panel.getByRole('button',{name:'Пауза'}).isVisible());
+    if(page===offline && row===rows[0]) await checkSmoothProgress(page);
     await tv.locator('video').click();
     assert(await tv.locator('video').evaluate(v=>v.paused));
     await checkKeyboardSeek(page);
