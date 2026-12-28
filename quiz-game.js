@@ -15,6 +15,7 @@ globalThis.QuizGame = class QuizGame {
     this.roundIndex = 0;
     this.phase = 'board';
     this.current = null;
+    this.chooser = null;
     this.used = new Set();
     this.awards = new Map();
     this.adjustments = this.heroes.map(() => 0);
@@ -54,6 +55,7 @@ globalThis.QuizGame = class QuizGame {
     check(answer, 400, 'Введите ответ.');
     // Повтор запроса при потере связи не меняет время приёма того же ответа.
     if (answer === current.answers[hero]) return;
+    current.firstResponder ??= hero;
     current.answers[hero] = answer;
     const bonus = this.hintBonus(now);
     if (bonus) current.bonuses[hero] = bonus;
@@ -99,6 +101,7 @@ globalThis.QuizGame = class QuizGame {
       case 'board':
         check(sameTurn, 409, 'Вопрос уже сменился.');
         check(phase !== 'open' || !Object.keys(current.answers).length, 409, 'Уже есть ответы. Сначала покажите правильный ответ.');
+        if (phase === 'review') this.chooser = current.firstResponder ?? null;
         this.current = null;
         this.phase = 'board';
         break;
@@ -192,6 +195,10 @@ globalThis.QuizGame = class QuizGame {
     const result = { phase, now, title: pack.title, round: pack.rounds[roundIndex].title, question, hero,
       heroes: heroes.map((participant, i) => ({ ...participant, score: scores[i] }))
     };
+    if (phase === 'board' && this.chooser !== null && (host || hero === this.chooser) &&
+        pack.rounds[roundIndex].topics.some(topic => topic.cards.some(card => !this.used.has(card.id)))) {
+      result.chooser = this.chooser;
+    }
     if (phase === 'results' || phase === 'finish') {
       result.standings = this.standings(scores);
       result.roundIndex = roundIndex;

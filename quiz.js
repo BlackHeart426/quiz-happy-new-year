@@ -157,6 +157,12 @@ function refreshScores(entering = false) {
   players.hidden = screen !== 'board' || !connected;
   players.classList.toggle('with-names', showNames);
   players.style.setProperty('--connected-count', connected);
+  if (state.chooser != null) {
+    const { nickname, name } = state.heroes[state.chooser];
+    const caption = content.querySelector('.chooser strong');
+    caption.textContent = nickname || name;
+    caption.title = caption.textContent;
+  }
   state.heroes.forEach(({ name, nickname, taken, score }, i) => {
     const item = players.children[i];
     item.hidden = !taken;
@@ -262,7 +268,7 @@ function results() {
   </section>`;
 }
 function board() {
-  const { roundIndex, rounds } = state;
+  const { roundIndex, rounds, chooser } = state;
   const round = rounds[roundIndex];
   const played = new Set(state.used);
   const columns = round.topics.reduce((max, topic) => Math.max(max, topic.cards.length), 1);
@@ -280,7 +286,8 @@ function board() {
   const grid = `<div class="board-grid" style="--columns:${columns}">${rows}</div>`;
   return `<section class="scene board"><div class="board-head"><h1 class="plaque">Раунд ${roundIndex + 1} из ${rounds.length}</h1>
     <button type="button" class="results-icon" data-action="${next}" data-tid="${next}" aria-label="${label}" title="${label}"><span aria-hidden="true">${last ? '🏆' : '→'}</span></button>
-    ${rounds.length > 1 ? `<p class="pack-text">${escapeHtml(round.title)}</p>` : ''}</div>
+    ${rounds.length > 1 ? `<p class="pack-text">${escapeHtml(round.title)}</p>` : ''}
+    ${chooser == null ? '' : `<p class="chooser">${portrait(chooser)}<span>Вопрос выбирает<strong></strong></span></p>`}</div>
     ${columns > 3 ? '<div class="board-scroll">' + grid + '</div>' : grid}</section>`;
 }
 function showAttachment(index, questionMedia = false) {
@@ -359,7 +366,7 @@ function startCountdown(duration, remainingMs) {
 function updateGame(next, files) {
   const changedPack = !state || state.packId !== next.packId;
   const changedScene = changedPack || state.phase !== next.phase || state.started !== next.started ||
-    (next.phase === 'board' && state.used.length !== next.used.length) ||
+    (next.phase === 'board' && (state.used.length !== next.used.length || state.chooser !== next.chooser)) ||
     state.roundIndex !== next.roundIndex || state.question?.turn !== next.question?.turn;
   state = next;
   if (changedPack) {

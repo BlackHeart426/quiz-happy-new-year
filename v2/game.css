@@ -40,6 +40,7 @@ main:has(#round-board) :is(header,.waiting) {display:none}
 #round-board {margin:18px auto 0;max-width:680px}
 #round-board .cover-kicker {margin-bottom:6px}
 #round-board h2 {margin:0 0 14px}
+#round-board .your-choice {margin:0 0 12px;color:var(--gold);font-weight:600;text-wrap:balance}
 #round-board .board-grid {grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px}
 #round-board .topic {text-align:left;font-size:clamp(15px,2vw,20px);padding:0}
 #round-board ul {

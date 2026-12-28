@@ -76,6 +76,38 @@ test('На табло игрока только темы, цены и отмет
   assert.deepEqual(player().topics, [{ title: 'Праздничный стол', cards: [{ points: 250, played: false }] }]);
 });
 
+test('Следующий вопрос выбирает первый ответивший независимо от исправлений и зачёта', () => {
+  const pack = parseQuizPack(readFileSync(join(__dirname, '..', 'quiz-example.json'), 'utf8'));
+  const game = new QuizGame(pack, { online: true });
+  game.heroes[0].taken = game.heroes[2].taken = true;
+  const host = () => game.snapshot({ host: true });
+  const send = (action, data) => game.act({ action, round: game.roundIndex, turn: game.current?.turn, ...data });
+  send('start');
+  assert.equal(host().chooser, undefined);
+  send('open', { id: 'sleigh-bells', seconds: 30 });
+  const { turn } = game.current;
+  assert.throws(() => game.submitAnswer(0, turn, '  '));
+  assert.throws(() => game.submitAnswer(0, 'старый вопрос', 'ответ'));
+  game.submitAnswer(2, turn, 'Не знаю');
+  game.submitAnswer(0, turn, game.current.card.answer);
+  game.submitAnswer(2, turn, 'Другой ответ');
+  assert.equal(host().chooser, undefined);
+  send('lock');
+  send('mark', { hero: 0, correct: true });
+  send('board');
+  assert.equal(host().chooser, undefined, 'В раунде больше нет карточек');
+  send('advance');
+  send('continue');
+  assert.equal(host().chooser, 2);
+  assert.equal(game.snapshot({ host: false, hero: 2 }).chooser, 2);
+  assert.equal(game.snapshot({ host: false, hero: 0 }).chooser, undefined);
+  send('open', { id: 'fruit', seconds: 30 });
+  send('board');
+  assert.equal(host().chooser, 2, 'Выход без розыгрыша сохраняет очередь');
+  send('restart', { fromBoard: true });
+  assert.equal(host().chooser, undefined);
+});
+
 test('Ведущий задаёт общий счёт только участнику на табло текущего раунда', () => {
   const game = new QuizGame(parseQuizPack(readFileSync(join(__dirname, '..', 'quiz-example.json'), 'utf8')), { online: true });
   game.heroes[0].taken = true;

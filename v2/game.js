@@ -29,6 +29,7 @@ function roundBoard(s) {
   return `<section id="round-board" aria-label="Вопросы раунда">
     <p class="cover-kicker">Раунд ${s.roundIndex + 1} из ${s.roundCount}</p>
     <h2 class="pack-text">${html(title)}</h2>
+    ${s.chooser === s.hero ? '<p class="your-choice">Вы выбираете вопрос. Назовите тему и цену вслух.</p>' : ''}
     <div class="board-grid">${rows}</div>
   </section>`;
 }

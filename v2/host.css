@@ -80,6 +80,26 @@ button:disabled {cursor:default}
   .invitation {padding-inline:14px}
 }
 
+.chooser {
+  --portrait-size: 36px;
+  position: absolute; top: 0; left: 4px; max-width: calc(50% - 154px);
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  color: var(--gold); font-size: 13px; line-height: 1.15;
+  background: var(--night); border-radius: 22px; padding-right: 10px; box-shadow: 0 0 0 3px var(--night);
+}
+.chooser .portrait { flex: none }
+.chooser span:last-child { min-width: 0 }
+.chooser strong {
+  display: block; color: var(--cream); font-size: clamp(16px, 1.4vw, 20px);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@media (min-width: 701px) and (max-width: 860px) {
+  .chooser { max-width: calc(50% - 136px); gap: 6px; font-size: 12px }
+}
+@media (max-width: 700px) {
+  .chooser { position: static; width: fit-content; max-width: 100%; margin: 10px auto 0 }
+}
+
 #players li[hidden] { display:none }
 .player-nickname {
   max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;

@@ -874,6 +874,54 @@ test('Игрок выбирает таймер независимо от вед�
   assert.equal(await sparks.count(), 0);
 });
 
+test('Ведущий видит аватар первого ответившего, а игрок называет вопрос вслух', async t => {
+  const { base, browser, host } = await startGame(t);
+  const first = await browser.newPage({ viewport: { width: 320, height: 568 } });
+  const second = await browser.newPage();
+  for (const [page, hero] of [[first, 10], [second, 0]]) {
+    page.setDefaultTimeout(8000);
+    await page.goto(base + '/play');
+    await control(page, 'hero-' + hero).click();
+    await control(page, 'player-name').waitFor();
+  }
+  const chooser = host.locator('.chooser');
+  await openBoard(host);
+  assert.equal(await chooser.count(), 0);
+  await startTask(host, 'card-0-0');
+  async function answer(page, text) {
+    await control(page, 'answer').fill(text);
+    await control(page, 'send-answer').click();
+    await page.locator('#saved').getByText('Ответ отправлен').waitFor();
+  }
+  await answer(first, 'Снеговику');
+  await answer(second, 'Деду Морозу');
+  await control(host, 'reveal').click();
+  await showAnswers(host);
+  await host.locator('.review-card').filter({ hasText: 'Деду Морозу' }).getByRole('button').click();
+  await control(host, 'review-board').click();
+  await chooser.getByRole('img', { name: 'Пингвин' }).waitFor();
+  await host.reload();
+  await chooser.getByText('Пингвин', { exact: true }).waitFor();
+  await first.getByText(/Назовите тему и цену вслух/).waitFor();
+  assert.equal(await first.locator('#round-board button').count(), 0);
+  await second.locator('#round-board .played').waitFor();
+  assert.equal(await second.locator('.your-choice').count(), 0);
+  await control(first, 'player-name').fill('Ира <b>');
+  await control(first, 'save-name').click();
+  await chooser.getByText('Ира <b>', { exact: true }).waitFor();
+
+  await startTask(host, 'card-2-1');
+  await answer(second, 'Мандарин');
+  await control(host, 'reveal').click();
+  await control(host, 'board').click();
+  await chooser.getByRole('img', { name: 'Лиса' }).waitFor();
+  await startTask(host, 'card-3-0');
+  await control(host, 'reveal').click();
+  await control(host, 'board').click();
+  await control(host, 'card-3-0').waitFor();
+  assert.equal(await chooser.count(), 0);
+});
+
 test('Игрок видит табло без управления, сыгранные вопросы и места после раунда', async t => {
   const { base, browser, host } = await startGame(t);
   const player = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true });
