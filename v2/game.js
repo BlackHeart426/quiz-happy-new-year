@@ -308,7 +308,7 @@ scene.addEventListener('click',async event=>{
     if (!source?.naturalWidth) return;
     const image = source.cloneNode();
     image.removeAttribute('class');
-    image.style.removeProperty('width');
+    image.removeAttribute('style');
     image.style.setProperty('--ratio', source.naturalWidth / source.naturalHeight);
     photoStage.replaceChildren(image);
     photoViewer.showModal();
@@ -316,8 +316,8 @@ scene.addEventListener('click',async event=>{
     if (openPhoto.dataset.original) {
       // Пока загружается оригинал, уже можно рассматривать уменьшенную копию.
       const original = image.cloneNode();
-      original.onload = () => image.replaceWith(original);
       original.src = openPhoto.dataset.original;
+      revealPhoto(image, original);
     }
     return;
   }

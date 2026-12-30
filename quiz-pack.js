@@ -78,6 +78,24 @@ function quizView(state) {
   return state.phase + ':' + state.question.turn;
 }
 
+async function revealPhoto(previous, image) {
+  try { await image.decode(); }
+  catch { return; } // При ошибке остаётся уже загруженная копия.
+  if (!previous.isConnected) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    previous.replaceWith(image);
+    return;
+  }
+  // Старая копия остаётся под новой до конца перехода, без вспышки фона.
+  const layer = document.createElement('span');
+  layer.className = 'photo-transition';
+  layer.style.backgroundImage = 'url(' + JSON.stringify(previous.src) + ')';
+  previous.replaceWith(layer);
+  layer.append(image);
+  const fade = image.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+  fade.onfinish = fade.oncancel = () => layer.replaceWith(image);
+}
+
 // Пока загружается чёткое фото, показываем миниатюру из ответа сервера.
 function showThumbnail(image, thumbnail) {
   if (!thumbnail || !image || image.complete) return;
@@ -88,8 +106,11 @@ function showThumbnail(image, thumbnail) {
     if (image.complete) return;
     const ratio = small.naturalWidth / small.naturalHeight;
     small.style.width = `min(${880 * Math.min(1, ratio)}px, (var(--photo-height, 100cqh) - var(--rim) - var(--foot)) * ${ratio})`;
+    image.style.width = small.style.width;
+    image.style.aspectRatio = String(ratio);
+    image.style.objectFit = 'contain';
     image.replaceWith(small);
-    image.addEventListener('load', () => small.replaceWith(image), { once: true });
+    revealPhoto(small, image);
   };
   small.src = thumbnail;
 }

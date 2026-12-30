@@ -103,6 +103,8 @@ test('Встроенные паки переключаются с диска и 
       let resume;
       const blocked = new Promise(resolve => { resume = resolve; });
       const screens = [host, player];
+      const frames = new Map();
+      await player.emulateMedia({reducedMotion:'reduce'});
       for (const screen of screens) {
         await screen.route('**/question-attachment/**', async route => {
           await blocked;
@@ -113,11 +115,29 @@ test('Встроенные паки переключаются с диска и 
       try {
         for (const screen of screens) {
           await screen.locator('.question-window img[src^="data:image/webp"]').waitFor();
+          frames.set(screen, await screen.locator('.photo-mount').boundingBox());
+          await screen.evaluate(() => {
+            window.photoFades = [];
+            new MutationObserver(records => {
+              for (const record of records) {
+                for (const node of record.addedNodes) {
+                  if (!node.matches?.('.photo-transition')) continue;
+                  const fade = node.querySelector('img').getAnimations()[0];
+                  window.photoFades.push(fade.effect.getKeyframes().map(frame => Number(frame.opacity)));
+                }
+              }
+            }).observe(document.querySelector('.photo-mount'), {childList:true});
+          });
         }
       } finally { resume(); }
       for (const screen of screens) {
         await screen.waitForFunction(() => document.querySelector('.question-window img')?.naturalWidth > 192);
+        await screen.locator('.photo-transition').waitFor({state:'detached'});
+        assert.deepEqual(await screen.evaluate(() => window.photoFades), screen === host ? [[0, 1]] : []);
+        const after = await screen.locator('.photo-mount').boundingBox();
+        for (const key of ['width','height']) assert(Math.abs(frames.get(screen)[key] - after[key]) < 1);
       }
+      await player.emulateMedia({reducedMotion:'no-preference'});
     } else await click('card-0-0');
     await page.waitForFunction(() => document.querySelector('.question-media-stage img')?.naturalWidth > 0);
     if (page === host) {

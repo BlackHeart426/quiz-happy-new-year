@@ -384,6 +384,10 @@ quiz-frame-track { position: absolute; inset: -1px; z-index: 1; pointer-events: 
   border: 0; border-radius: 2px; background: linear-gradient(120deg, #fffae9, #efdbb7);
   box-shadow: 0 1px 0 #b2976e, 0 4px 0 -2px #dfccaa, 0 8px 16px #0005; overflow: visible;
 }
+.photo-transition {
+  display: block; flex: none; margin: auto; background: center / 100% 100% no-repeat;
+}
+.photo-transition img { display: block }
 .photo-mount img {
   display: block; width: auto; height: auto; max-width: 100%;
   max-height: calc(var(--photo-height, 100cqh) - var(--rim) - var(--foot));
