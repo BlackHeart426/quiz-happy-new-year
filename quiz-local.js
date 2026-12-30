@@ -12,7 +12,7 @@ function createLocalSession(update) {
       if (!saved?.pack?.rounds?.[saved.roundIndex]?.topics || !['cover', 'board', 'card', 'results', 'finish'].includes(saved.screen)) return;
       const entry = library.find(item => item.id === saved.builtinId);
       if (saved.builtinId && (!entry || entry.version !== saved.builtinVersion)) return;
-      const restored = new QuizGame(saved.pack, { online: false });
+      const restored = new QuizGame(saved.pack, { online: false, playerCount: saved.playerCount });
       restored.roundIndex = saved.roundIndex;
       // В старых сохранениях после первого раунда неизвестен стартовый счёт.
       restored.previousStandings = saved.previousStandings ?? (saved.roundIndex ? null : []);
@@ -39,7 +39,7 @@ function createLocalSession(update) {
     const { current, pack, roundIndex, phase, used, awards, adjustments } = game;
     try {
       sessionStorage.setItem(key, JSON.stringify({
-        pack, builtinId: builtin?.id ?? null, builtinVersion: builtin?.version,
+        pack, builtinId: builtin?.id ?? null, builtinVersion: builtin?.version, playerCount: game.heroes.length,
         roundIndex, row: current?.row, col: current?.col, screen: gameScreen(state),
         played: [...used], awards: [...awards], adjustments, previousStandings: game.previousStandings,
         questionDeadline: current?.deadline,
@@ -48,15 +48,20 @@ function createLocalSession(update) {
     } catch { /* Игра продолжится без восстановления после обновления. */ }
   }
 
-  function publish(files) {
+  function publish(files, persist = true) {
     const state = game.snapshot({ host: true });
-    if (state.started || packId) save(state);
+    if (persist) save(state);
     update({ ...state, packId, builtinId: builtin?.id, packList }, files);
   }
 
   return {
     connect(questionSeconds) {
       game = restore(questionSeconds) || new QuizGame(globalThis.demoPack, { online: false });
+      publish(undefined, false);
+    },
+    setPlayerCount(playerCount) {
+      if (game.started) return;
+      game = new QuizGame(game.pack, { online: false, playerCount });
       publish();
     },
     send(data) {

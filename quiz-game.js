@@ -1,10 +1,16 @@
 // Одни правила для локальной партии в браузере и сетевой партии на сервере.
 globalThis.QuizGame = class QuizGame {
-  constructor(pack, { online }) {
+  static heroNames = [
+    'Лиса', 'Заяц', 'Медведь', 'Сова', 'Снегирь', 'Ёж', 'Белка', 'Волк', 'Олень',
+    'Енот', 'Пингвин', 'Красная панда', 'Кот', 'Собака', 'Белый медведь'
+  ];
+
+  constructor(pack, { online, playerCount = 6 }) {
     this.online = online;
-    const names = ['Лиса', 'Заяц', 'Медведь', 'Сова', 'Снегирь', 'Ёж'];
-    if (online) names.push('Белка', 'Волк', 'Олень', 'Енот', 'Пингвин', 'Красная панда', 'Кот', 'Собака', 'Белый медведь');
-    this.heroes = names.map(name => ({ name, taken: !online }));
+    const names = QuizGame.heroNames;
+    const count = online ? names.length : playerCount;
+    check(Number.isInteger(count) && count >= 1 && count <= names.length, 400, 'Выберите количество участников.');
+    this.heroes = names.slice(0, count).map(name => ({ name, taken: !online }));
     this.started = false;
     this.duration = 30;
     this.reset(pack);
@@ -122,6 +128,7 @@ globalThis.QuizGame = class QuizGame {
           check(phase === 'finish', 409, 'Игра ещё идёт.');
         }
         this.reset(this.pack);
+        if (!this.online && data.fromBoard) this.started = false;
         break;
       default: check(false, 400, 'Неизвестное действие.');
     }

@@ -105,7 +105,7 @@ test('Табло 4×4 помещается над счётом без прокр
   }
 });
 
-test('В полном экране обложка, табло и вопрос совпадают офлайн и у ведущего с шестью игроками', async t => {
+test('В полном экране совпадают размеры элементов обложки, расположение табло и вопроса с шестью игроками', async t => {
   const { base, browser, host } = await startGame(t);
   const offline = await browser.newPage({ offline: true });
   await offline.goto(require('node:url').pathToFileURL(join(__dirname, '..', 'index.html')).href);
@@ -120,11 +120,21 @@ test('В полном экране обложка, табло и вопрос с
       for (const selector of [...selectors, '.scene-controls']) {
         const expected = await host.locator(selector).boundingBox();
         assert(expected, selector);
-        assert.deepEqual(await offline.locator(selector).boundingBox(), expected, selector + ' ' + width);
+        const actual = await offline.locator(selector).boundingBox();
+        // На локальной обложке между описанием и стартом появился выбор участников.
+        if (selector.startsWith('.cover ')) {
+          const { y: localY, ...localBox } = actual;
+          const { y: hostY, ...hostBox } = expected;
+          assert(localY >= 0 && localY + actual.height <= height);
+          assert(selector === '.cover .primary' ? localY > hostY : localY < hostY);
+          assert.deepEqual(localBox, hostBox, selector + ' ' + width);
+        } else {
+          assert.deepEqual(actual, expected, selector + ' ' + width);
+        }
       }
     }
   }
-  await compare(['.cover h1', '.intro', '.cover .primary']);
+  await compare(['.cover h1', '.cover .intro', '.cover .primary']);
   for (let hero = 0; hero < 6; hero++) {
     const guest = await fetch(base + '/api/play');
     const cookie = guest.headers.get('set-cookie').split(';')[0];
@@ -538,6 +548,7 @@ test('Обложка и табло ведущего, запуск без тел�
   const errors=[];
   host.on('pageerror', error => errors.push(error.message));
   await control(host,'start').waitFor();
+  assert.equal(await control(host,'player-count').count(), 0);
   assert.equal(await host.locator('#players li:visible').count(),0);
   assert.equal(await host.locator('.lobby-player').count(),0);
   assert(await host.getByText('Ожидаем участников').isVisible());
@@ -1369,6 +1380,7 @@ test('Офлайн старое начисление одному игроку �
   await page.evaluate(()=>{
     const key='winter-quiz.game-session';
     const saved=JSON.parse(sessionStorage.getItem(key));
+    delete saved.playerCount;
     saved.awards=[['0-0',{player:0,points:100}]];
     sessionStorage.setItem(key, JSON.stringify(saved));
   });

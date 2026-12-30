@@ -105,6 +105,7 @@ test('Следующий вопрос выбирает первый ответи
   send('board');
   assert.equal(host().chooser, 2, 'Выход без розыгрыша сохраняет очередь');
   send('restart', { fromBoard: true });
+  assert.equal(host().started, true);
   assert.equal(host().chooser, undefined);
 });
 

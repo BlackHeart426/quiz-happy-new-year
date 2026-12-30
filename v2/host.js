@@ -51,17 +51,10 @@ function createOnlineSession(update) {
     const counter = content.querySelector('.lobby-count');
     if (!counter) return;
     counter.textContent = count ? 'Подключились · ' + count + ' из ' + state.heroes.length : 'Ожидаем участников';
-    let roster = content.querySelector('.lobby-players');
-    if (!roster) {
-      if (state.invites[0]) showInviteQR(counter, state.invites[0]);
-      roster = document.createElement('ul');
-      roster.className = 'lobby-players';
-      roster.setAttribute('aria-label', 'Участники игры');
-      counter.after(roster);
+    if (state.invites[0] && !counter.dataset.qrRequested) {
+      counter.dataset.qrRequested = 'true';
+      showInviteQR(counter, state.invites[0]);
     }
-    roster.innerHTML = state.heroes.map(({ taken, nickname, name }, i) => taken
-      ? `<li class="lobby-player">${portrait(i)}<span>${escapeHtml(nickname || name)}</span></li>`
-      : '').join('');
   }
 
   function updateInvitation() {

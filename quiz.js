@@ -154,6 +154,11 @@ function refreshScores(entering = false) {
   const screen = gameScreen(state);
   const connected = state.heroes.filter(hero => hero.taken).length;
   const showNames = online && state.heroes.some(hero => hero.nickname);
+  if (screen === 'cover') {
+    content.querySelector('.lobby-players').innerHTML = state.heroes.map(({ taken, nickname, name }, i) => taken
+      ? `<li class="lobby-player">${portrait(i)}<span>${escapeHtml(nickname || name)}</span></li>`
+      : '').join('');
+  }
   players.hidden = screen !== 'board' || !connected;
   players.classList.toggle('with-names', showNames);
   players.style.setProperty('--connected-count', connected);
@@ -248,12 +253,46 @@ function arrow(label) {
 function questionCount() {
   return state.rounds.reduce((sum, round) => round.topics.reduce((count, topic) => count + topic.cards.length, sum), 0);
 }
+function localGameOptions() {
+  const packs = state.packList.map(({ id, title }) =>
+    `<option value="${escapeHtml(id)}"${id === state.builtinId ? ' selected' : ''}>${escapeHtml(title)}</option>`).join('');
+  const counts = QuizGame.heroNames.map((_, i) =>
+    `<option${i + 1 === state.heroes.length ? ' selected' : ''}>${i + 1}</option>`).join('');
+  return `<div class="game-options">
+    <label>Пак для игры
+      <select data-tid="game-pack">
+        ${state.builtinId ? '' : `<option selected disabled>${escapeHtml(state.title)}</option>`}
+        ${packs}
+        <option value="">Загрузить свой пак…</option>
+      </select>
+    </label>
+    <label>Количество участников
+      <select data-tid="player-count">${counts}</select>
+    </label>
+  </div>`;
+}
+content.addEventListener('change', event => {
+  const select = event.target;
+  if (select.matches('[data-tid="player-count"]')) session.setPlayerCount(Number(select.value));
+  if (select.matches('[data-tid="game-pack"]')) {
+    if (!select.value) {
+      select.querySelector('option[selected]').selected = true;
+      settings.showPopover({ source: select });
+      fileInput.focus();
+      return;
+    }
+    session.selectPack(select.value);
+    content.querySelector('[data-tid="game-pack"]').focus({ preventScroll: true });
+  }
+});
 function cover() {
   const { title, rounds } = state;
   const headline = title === 'Почта Деда Мороза' ? 'Новогодняя<em>почта</em>' : escapeHtml(title);
   const count = rounds.length + ' раунд' + (rounds.length===1?'':rounds.length<=4?'а':'ов') + ' &nbsp;·&nbsp; ' + questionCount() + ' вопросов';
   return `<section class="scene cover lobby"><h1>${headline}</h1>
     <p class="intro lobby-count" aria-live="polite">${online ? '' : count}</p>
+    ${online ? '' : localGameOptions()}
+    <ul class="lobby-players" aria-label="Участники игры"></ul>
     <button type="button" class="primary" data-tid="${online ? 'start' : 'board'}" data-action="start">${arrow('Начать игру')}</button>
     ${online && state.invites.length ? '<button type="button" class="plain lobby-copy" data-tid="lobby-copy" data-action="copy" data-index="0" aria-live="polite">Копировать ссылку</button>' : ''}
   </section>`;
@@ -376,8 +415,8 @@ function updateGame(next, files) {
     }
     assets.release();
     assets = packAssets(files || []);
-    createScoreStrip();
   }
+  if (players.childElementCount !== state.heroes.length) createScoreStrip();
   // Ответы и счёт меняются без перезапуска таймера и медиа.
   if (changedScene) {
     scoreEditor.close();
@@ -451,11 +490,15 @@ document.addEventListener('click', async (event) => {
     case 'edit-score': editScore(Number(button.dataset.player)); return;
     case 'reveal': data.action = 'lock'; break;
     case 'next-round': case 'finish': data.action = 'advance'; break;
-    case 'restart-board':
-      if (!confirm('Перезапустить игру с первого раунда? Счёт обнулится, и все вопросы снова станут доступны.')) return;
+    case 'restart-board': {
+      const message = online
+        ? 'Перезапустить игру с первого раунда? Счёт обнулится, и все вопросы снова станут доступны.'
+        : 'Вернуться на стартовый экран? Счёт обнулится, и все вопросы снова станут доступны.';
+      if (!confirm(message)) return;
       settings.hidePopover();
       Object.assign(data, { action: 'restart', fromBoard: true });
       break;
+    }
     case 'start': case 'board': case 'continue': case 'restart': data.action = next; break;
     default: return;
   }

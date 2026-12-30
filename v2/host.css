@@ -40,12 +40,6 @@ main:has(.lobby-copy)::before {
   main:has(.lobby-copy)::before { display: none }
   .lobby-qr { position: static; margin: 20px auto 0; width: clamp(128px, 24svh, 188px) }
 }
-.lobby-players {
-  --portrait-size: clamp(44px, 6svh, 60px);
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 10px;
-  margin: 0 auto 24px; padding: 0; list-style: none;
-}
-.lobby-players:empty { display: none }
 @media (min-width: 801px) and (min-height: 541px) {
   .lobby:has(.lobby-qr) .lobby-players { max-width: calc(100% - 2 * var(--qr-size) - 32px) }
   .lobby:has(.lobby-qr) .lobby-players:has(:nth-child(4)) {
@@ -58,12 +52,6 @@ main:has(.lobby-copy)::before {
   .lobby-qr { grid-row: 2 }
   .lobby:has(.lobby-qr) .lobby-players { order: 1; margin: 20px auto 0 }
 }
-.lobby-player {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  width: clamp(84px, 10vw, 124px); overflow-wrap: anywhere;
-  font-size: clamp(14px, 1.25vw, 18px); font-weight: 600; line-height: 1.2;
-}
-.lobby-players:has(:nth-child(6)) .lobby-player { width: 82px; font-size: 14px }
 .connected .portrait {position:relative}
 .connected .portrait::before {
   content:""; position:absolute; top:2%; right:3%; width:18%; aspect-ratio:1;
@@ -109,32 +97,6 @@ button:disabled {cursor:default}
 #players.with-names .player-total { width:clamp(60px,7vw,100px) }
 @media(max-width:600px) {
   .player-nickname { grid-column:1/-1; grid-row:3; justify-self:center; font-size:11px }
-}
-/* В большой компании оставляем один ряд, на узких экранах его можно прокрутить. */
-footer:has(#players:not([hidden]) > :nth-child(7 of .connected)) {
-  padding-inline: 6px 10px;
-  background: #071933eb;
-  border-radius: 18px;
-  box-shadow: inset 0 0 0 1px #c497565c;
-}
-#players:has(> :nth-child(7 of .connected)) {
-  --portrait-size: clamp(38px, 3.6vw, 54px);
-  grid-template-columns: repeat(var(--connected-count), clamp(54px, 4.8vw, 76px));
-  gap: 0;
-  overflow-x: auto;
-
-  li.connected { position: relative; display: flex; flex-direction: column; gap: 3px }
-  .player-total { display: grid; width:100% }
-  .player-nickname { grid-row:auto; font-size:11px }
-  .score-number { margin: 0; font-size: clamp(13px, 1.15vw, 16px) }
-  @media (hover: hover) and (pointer: fine) {
-    .edit-score {
-      position: absolute; top: calc(var(--portrait-size) - 23px); right: 0;
-      width: 24px; height: 24px; border-radius: 50%; border: 1px solid #bc955b;
-      background: var(--night); outline-offset: -2px;
-    }
-    .edit-score:is(:hover, :focus-visible) { background: #23415d }
-  }
 }
 .settings-invite { margin-bottom:16px }
 

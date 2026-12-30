@@ -67,6 +67,19 @@ test('Встроенные паки переключаются с диска и 
     page.setDefaultTimeout(7000);
     const click = id => page.locator('[data-tid="'+id+'"]').click();
     await page.getByRole('heading',{name:original}).waitFor();
+    const choosePack = page.getByRole('combobox', {name:'Пак для игры'});
+    if (page === offline) {
+      assert.equal(await choosePack.inputValue(), 'novogodniy-kviz');
+      await page.getByRole('combobox', {name:'Количество участников'}).selectOption('15');
+      await choosePack.selectOption({label:copy});
+      await page.getByRole('heading',{name:copy}).waitFor();
+      assert.equal(await page.locator('.lobby-player:visible').count(), 15);
+      assert.equal(await page.locator('#settings').isVisible(), false);
+      await page.reload();
+      assert.equal(await choosePack.inputValue(), 'dachnyy-kviz');
+      assert.equal(await page.locator('.lobby-player:visible').count(), 15);
+      await choosePack.selectOption({label:original});
+    } else assert.equal(await choosePack.count(), 0);
     await click('settings');
     await click('show-packs');
     assert.deepEqual(await page.locator('#pack-list span').allTextContents(),[original,copy]);
@@ -80,9 +93,11 @@ test('Встроенные паки переключаются с диска и 
     await page.getByRole('radio',{name:new RegExp(copy)}).check();
     await click('save-settings');
     await page.getByRole('heading',{name:copy}).waitFor();
+    if (page === offline) assert.equal(await choosePack.inputValue(), 'dachnyy-kviz');
     await page.reload();
     await page.getByRole('heading',{name:copy}).waitFor();
     await page.getByRole('button',{name:'Начать игру'}).click();
+    assert.equal(await choosePack.count(), 0);
     await click('card-0-0');
     await page.waitForFunction(() => document.querySelector('.question-media-stage img')?.naturalWidth > 0);
     if (page === host) {
