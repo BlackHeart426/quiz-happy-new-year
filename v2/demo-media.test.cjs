@@ -263,6 +263,7 @@ async function checkWindow(page, q, revealed) {
 
 test('Все форматы демо меняют содержимое одного окна у ведущего, офлайн и на телефоне',async t=>{
   const {offline,host,player}=await startDemo(t);
+  for(const page of [offline,host,player]) await control(page,'frame-timer').click();
   await offline.setViewportSize({width:1493,height:760});
   await host.setViewportSize({width:1280,height:720});
   await player.setViewportSize({width:375,height:812});
@@ -330,6 +331,10 @@ test('Старый формат с эмодзи после двоеточия о
 
 test('Карточка сразу открывает задание и запускает один таймер для ведущего и игрока',async t=>{
   const {host,player}=await startDemo(t);
+  for(const page of [host,player]) {
+    assert.equal(await control(page,'frame-timer').getAttribute('aria-pressed'),'true');
+    await control(page,'frame-timer').click();
+  }
   const row=categories.findIndex(c=>c.questions[0].id==='picture');
   const tile=control(host,'card-'+row+'-0');
   await tile.click();
@@ -378,7 +383,7 @@ test('Четыре огня расходятся от ромбов, оставл
   const frame=page.locator('.question-window');
   const border=()=>frame.evaluate(el=>getComputedStyle(el).borderTopColor);
   const dial=page.locator('quiz-countdown');
-  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'),'true');
   await control(page,'board').click();
   await control(page,'card-1-2').click();
   assert(await dial.isHidden());
@@ -450,6 +455,7 @@ test('Офлайн при настройке 30 секунд отсчёт нач
   await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
   await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
   await page.goto(pathToFileURL(join(__dirname,'../index.html')).href);
+  await control(page,'frame-timer').click();
   await control(page,'board').click();
   await control(page,'card-0-0').click();
   const dial=page.getByRole('timer');

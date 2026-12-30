@@ -121,9 +121,9 @@ customElements.define('quiz-countdown', QuizCountdown);
 
 function setupTimerMode(container, storageKey) {
   const button = document.querySelector('[data-tid="frame-timer"]');
-  let frame = false;
-  try { frame = localStorage.getItem(storageKey) === 'true'; }
-  catch { /* При запрете хранения оставляем цифровой таймер. */ }
+  let frame = true;
+  try { frame = localStorage.getItem(storageKey) !== 'false'; }
+  catch { /* При запрете хранения оставляем таймер по рамке. */ }
 
   function applyMode() {
     button.setAttribute('aria-pressed', String(frame));
@@ -174,7 +174,7 @@ function setupSceneControls(container, notify, storagePrefix) {
     </div>
     <button type="button" data-action="sound" data-tid="sound" aria-label="Выключить все звуки" title="Выключить все звуки" aria-pressed="false"><span aria-hidden="true">🔊</span></button>
     <button type="button" data-action="snow" data-tid="snow" aria-label="Снег" title="Снег" aria-pressed="false"><span aria-hidden="true">❄</span></button>
-    <button type="button" data-tid="frame-timer" aria-label="Таймер по рамке вопроса" aria-pressed="false">
+    <button type="button" data-tid="frame-timer" aria-label="Таймер по рамке вопроса" aria-pressed="true">
       <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
         <path d="M8 5H5a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h3m8 0h3a3 3 0 0 0 3-3V8a3 3 0 0 0-3-3h-3"/>
         <path fill="currentColor" stroke="none" d="M12 1l1.2 2.8L16 5l-2.8 1.2L12 9l-1.2-2.8L8 5l2.8-1.2zM12 15l1.2 2.8L16 19l-2.8 1.2L12 23l-1.2-2.8L8 19l2.8-1.2z"/>

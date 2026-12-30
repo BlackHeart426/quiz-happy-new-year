@@ -854,18 +854,25 @@ test('Игрок выбирает таймер независимо от вед�
   const toggle = control(player, 'frame-timer');
   const sparks = player.locator('quiz-frame-track .ember');
   const dial = player.locator('#progress');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   await toggle.click();
   await host.reload();
   await openBoard(host);
   await startTask(host, 'card-0-0');
-  await sparks.first().waitFor();
-  assert.equal(await sparks.count(), 4);
-  assert(await dial.isHidden());
-  assert(await host.getByRole('timer').isVisible());
-  await other.locator('#progress').waitFor();
+  for (const page of [host, other]) {
+    const lights = page.locator('quiz-frame-track .ember');
+    await lights.first().waitFor();
+    assert.equal(await lights.count(), 4);
+  }
+  await player.reload();
+  await dial.waitFor();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   const answer = control(player, 'answer');
   await answer.fill('Черновик');
   const deadline = await dial.evaluate(el => el.deadline);
+  await toggle.click();
+  assert.equal(await sparks.count(), 4);
+  assert(await dial.isHidden());
   await toggle.click();
   assert.equal(await sparks.count(), 0);
   assert(await dial.isVisible());
@@ -876,7 +883,7 @@ test('Игрок выбирает таймер независимо от вед�
   await sparks.first().waitFor();
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   assert.equal(await answer.inputValue(), 'Черновик');
-  assert(await other.locator('#progress').isVisible());
+  assert(await other.locator('quiz-frame-track').isVisible());
   await control(player, 'send-answer').click();
   await player.getByText('Ответ отправлен').waitFor();
   assert.equal(await sparks.count(), 4);
@@ -1089,6 +1096,7 @@ test('Музыка включается и выключается в обоих 
     assert.equal(await music.getAttribute('aria-pressed'), 'false');
   }
   await control(offline, 'music').click();
+  await control(offline, 'frame-timer').click();
   await setSeconds(offline, '2');
   await control(offline, 'board').click();
   await startTask(offline, 'card-0-0');
@@ -1101,6 +1109,7 @@ test('Музыка включается и выключается в обоих 
 
 test('Онлайн-таймер подаёт звук только на нуле', async t => {
   const { host } = await startGame(t);
+  await control(host, 'frame-timer').click();
   await setSeconds(host, '3');
   await control(host, 'start').click();
   await host.evaluate(() => {
@@ -1129,7 +1138,6 @@ test('По окончании времени ответ и вложение ос
   const player = await browser.newPage();
   await player.goto(base + '/play');
   await control(player, 'hero-0').click();
-  await control(player, 'frame-timer').click();
   await setSeconds(host, '2');
   await control(host, 'start').click();
   await startTask(host, 'card-0-1');
