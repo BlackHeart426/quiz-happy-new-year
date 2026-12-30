@@ -356,6 +356,7 @@ function showAttachment(index, questionMedia = false) {
   quizSound.syncMedia();
   if (item.type === 'image') player.src = source;
   else setupQuizMedia(player, true);
+  showThumbnail(stage.querySelector('.photo-mount img'), (pair?.image || item).thumbnail);
 }
 function taskPanel(card, showAnswer) {
   const hasQuestionMedia = Boolean(card.media.length);

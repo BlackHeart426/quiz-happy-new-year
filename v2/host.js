@@ -94,7 +94,8 @@ function createOnlineSession(update) {
   async function request(data) {
     const response = await fetch(endpoint,{
       cache:'no-store', signal:AbortSignal.timeout(8000),
-      ...(data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {})
+      headers: {'X-Quiz-View':quizView(state), ...(data ? {'Content-Type':'application/json'} : {})},
+      ...(data ? {method:'POST',body:JSON.stringify(data)} : {})
     });
     if (!response.ok) throw Object.assign(new Error(await response.text()), {status:response.status});
     return response.json();

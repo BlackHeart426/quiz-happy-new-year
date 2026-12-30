@@ -7,8 +7,8 @@ export function previewPath(root, bytes) {
 }
 
 let codec;
-export async function createPreview(bytes, size = 960) {
-  if (bytes.length < 32 * 1024) return;
+export async function createPreview(bytes, size = 880, quality = 72, minBytes = 16 * 1024) {
+  if (bytes.length < minBytes) return;
   // Локальный запуск без npm install по-прежнему работает с оригиналами.
   codec ??= import('sharp').then(module => module.default).catch(error => {
     if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
@@ -22,9 +22,15 @@ export async function createPreview(bytes, size = 960) {
     const { format, pages } = await image.metadata();
     if (pages > 1 || !['jpeg', 'png', 'webp'].includes(format)) return;
     const preview = await image.rotate().resize(size, size, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 82 }).toBuffer();
+      .webp({ quality }).toBuffer();
     if (preview.length < bytes.length * 0.9) return preview;
   } catch (error) {
     console.warn('Оставлен оригинал изображения.', error.message);
   }
+}
+
+// Первую копию отправляем вместе с текстом, пока браузер запрашивает чёткое фото.
+export async function createThumbnail(preview) {
+  const thumbnail = await createPreview(preview, 192, 40, 0);
+  return thumbnail?.length <= 8 * 1024 ? thumbnail : undefined;
 }

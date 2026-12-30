@@ -64,6 +64,16 @@ test('Один пак с медиа открывается с диска, на �
   assert.equal(webp.headers.get('content-type'), 'image/webp');
   assert.equal(png.headers.get('content-type'), 'image/png');
   assert((await webp.arrayBuffer()).byteLength < (await png.arrayBuffer()).byteLength);
+  const preload = (await fetch(base + '/play')).headers.get('link');
+  const style = await fetch(base + '/quiz.css', { headers: { 'Accept-Encoding': 'gzip' } });
+  assert.equal(style.headers.get('content-encoding'), 'gzip');
+  assert.equal(await style.text(), readFileSync(join(online, 'quiz.css'), 'utf8'));
+  for (const name of ['winter-players.jpg', 'winter-players-extra.png']) {
+    assert(preload.includes('/media/' + name));
+    const sprite = await fetch(base + '/media/' + name, { headers: { Accept: 'image/webp' } });
+    assert.equal(sprite.headers.get('content-type'), 'image/webp');
+    assert((await sprite.arrayBuffer()).byteLength < 64 * 1024);
+  }
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
   const offline = await browser.newPage({ offline: true });

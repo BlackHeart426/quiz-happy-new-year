@@ -98,7 +98,27 @@ test('Встроенные паки переключаются с диска и 
     await page.getByRole('heading',{name:copy}).waitFor();
     await page.getByRole('button',{name:'Начать игру'}).click();
     assert.equal(await choosePack.count(), 0);
-    await click('card-0-0');
+    if (page === host) {
+      // Медленная сеть. Фото должно появиться до завершения отдельного запроса WebP.
+      let resume;
+      const blocked = new Promise(resolve => { resume = resolve; });
+      const screens = [host, player];
+      for (const screen of screens) {
+        await screen.route('**/question-attachment/**', async route => {
+          await blocked;
+          await route.continue();
+        });
+      }
+      await click('card-0-0');
+      try {
+        for (const screen of screens) {
+          await screen.locator('.question-window img[src^="data:image/webp"]').waitFor();
+        }
+      } finally { resume(); }
+      for (const screen of screens) {
+        await screen.waitForFunction(() => document.querySelector('.question-window img')?.naturalWidth > 192);
+      }
+    } else await click('card-0-0');
     await page.waitForFunction(() => document.querySelector('.question-media-stage img')?.naturalWidth > 0);
     if (page === host) {
       await player.waitForFunction(() => document.querySelector('.question-window img')?.naturalWidth > 0);
@@ -107,6 +127,12 @@ test('Встроенные паки переключаются с диска и 
       assert.equal(state.packList,undefined);
       assert.equal(state.correct,undefined);
       const [photo] = state.question.media;
+      const api = player.url().replace('/play/','/api/play/');
+      const view = async key => (await player.request.get(api, {headers:{'X-Quiz-View':key}})).json();
+      const first = await view('none');
+      assert.match(first.question.media[0].thumbnail, /^data:image\/webp;base64,/);
+      assert.equal(first.media, undefined);
+      assert.equal((await view('open:' + state.question.turn)).question.media[0].thumbnail, undefined);
       assert.deepEqual(photos, [base + photo.url]);
       const preview = await fetch(base + photo.url);
       assert.equal(preview.headers.get('content-type'), 'image/webp');

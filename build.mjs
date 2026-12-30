@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './quiz-pack.js';
 import { projectPacks } from './pack-library.mjs';
-import { createPreview, previewPath } from './v2/image-preview.mjs';
+import { createPreview, createThumbnail, previewPath } from './v2/image-preview.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const [mode, input] = process.argv.slice(2);
@@ -29,7 +29,12 @@ async function optimizeImage(stage, file, artworkSize) {
   if (processed.has(target)) return;
   processed.add(target);
   const preview = await createPreview(bytes, artworkSize);
-  if (preview) await writeFile(target, preview);
+  if (!preview) return;
+  await writeFile(target, preview);
+  if (!artworkSize) {
+    const thumbnail = await createThumbnail(preview);
+    if (thumbnail) await writeFile(target + '.thumb.webp', thumbnail);
+  }
 }
 
 async function buildPack(stage, { id, file }, folder) {
@@ -88,8 +93,13 @@ try {
     await writeFile(path.join(stage, 'quiz-demo.js'),
       `globalThis.quizPacks = ${JSON.stringify(packs)};\nglobalThis.quizPackVersion = globalThis.quizPacks[0].version;\nglobalThis.demoPack = globalThis.quizPacks[0].pack;\n`);
   } else {
-    for (const name of ['festive-frame-lush.png', 'winter-players.jpg', 'winter-players-extra.png', 'family-art.jpg', 'headphones-art.jpg']) {
-      await optimizeImage(stage, path.join(stage, 'media', name), name === 'festive-frame-lush.png' ? 1600 : 1024);
+    // В каждой строке спрайта три портрета. По 140 пикселей достаточно и для Retina.
+    const artwork = {
+      'festive-frame-lush.png': 1440, 'winter-players.jpg': 420, 'winter-players-extra.png': 420,
+      'family-art.jpg': 768, 'headphones-art.jpg': 720
+    };
+    for (const [name, size] of Object.entries(artwork)) {
+      await optimizeImage(stage, path.join(stage, 'media', name), size);
     }
     await writeFile(path.join(stage, 'pack-list.json'), JSON.stringify(manifest));
   }

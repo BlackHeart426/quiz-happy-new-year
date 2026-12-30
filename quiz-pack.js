@@ -73,6 +73,27 @@ function packAssets(files) {
 // Один формат набора для браузерной игры и локального сервера V2.
 globalThis.parseQuizPack = parseQuizPack;
 
+function quizView(state) {
+  if (!state?.question) return 'none';
+  return state.phase + ':' + state.question.turn;
+}
+
+// Пока загружается чёткое фото, показываем миниатюру из ответа сервера.
+function showThumbnail(image, thumbnail) {
+  if (!thumbnail || !image || image.complete) return;
+  const small = new Image();
+  small.className = image.className;
+  small.alt = image.alt;
+  small.onload = () => {
+    if (image.complete) return;
+    const ratio = small.naturalWidth / small.naturalHeight;
+    small.style.width = `min(${880 * Math.min(1, ratio)}px, (var(--photo-height, 100cqh) - var(--rim) - var(--foot)) * ${ratio})`;
+    image.replaceWith(small);
+    image.addEventListener('load', () => small.replaceWith(image), { once: true });
+  };
+  small.src = thumbnail;
+}
+
 // Текстовые и мультимедийные вопросы используют одно окно на всех экранах.
 function questionLayout({title, prompt}, hasQuestionMedia) {
   if (hasQuestionMedia) return { heading: prompt, caption: title };

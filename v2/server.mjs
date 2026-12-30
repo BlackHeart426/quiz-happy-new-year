@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { networkInterfaces } from 'node:os';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { mediaRange, serveFile, types } from './static.mjs';
-import { createPreview, previewPath } from './image-preview.mjs';
+import { createPreview, createThumbnail, previewPath } from './image-preview.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectPacks } from '../pack-library.mjs';
@@ -114,11 +114,23 @@ function manageRooms(req,res,data) {
   }))};
 }
 
-function state(room, host, hero, origin) {
+function state(room, host, hero, origin, lastView) {
   const suffix = room.id ? '/' + room.id : '';
   const result = room.game.snapshot({host, hero, imported: !!room.uploadedFiles, roomSuffix:suffix});
   // Подсказка меняет экран без нового действия игрока. У неё своя версия для опроса.
   result.revision = room.revision * 2 + Number(Boolean(result.question?.hint));
+  const { current, phase } = room.game;
+  if (current?.thumbnails?.size && lastView && lastView !== phase + ':' + current.turn && (host || hero !== null)) {
+    // Отдаём только изображение уже открытой стороны карточки, один раз при её смене.
+    const review = phase === 'review';
+    const items = review ? result.media : result.question.media;
+    const index = items.findIndex(item => item.type === 'image');
+    if (index >= 0) {
+      const src = (review ? current.card.media : current.card.questionMedia)[index].src;
+      const thumbnail = current.thumbnails.get(src);
+      if (thumbnail) items[index].thumbnail = thumbnail;
+    }
+  }
   if (host) {
     result.packId = room.packId;
     result.builtinId = room.builtin?.id;
@@ -141,14 +153,19 @@ async function prepareCard({game, builtin, uploadedFiles}, id) {
   const previous = topics[row]?.cards.find(card => card.id === id);
   check(previous, 409, 'Вопрос недоступен.');
   const previews = new Map();
+  const thumbnails = new Map();
+  function addPreview(src, preview, thumbnail) {
+    if (preview) previews.set(src, preview);
+    if (thumbnail) thumbnails.set(src, 'data:image/webp;base64,' + thumbnail.toString('base64'));
+  }
   if (uploadedFiles) {
     // Для загруженного ведущим пака готовим копии один раз на всю комнату до запуска таймера.
     const images = [...previous.questionMedia, ...previous.media].filter(item => item.type === 'image');
     for (const src of new Set(images.map(item => item.src))) {
       const preview = await createPreview(uploadedFiles.get(src));
-      if (preview) previews.set(src, preview);
+      if (preview) addPreview(src, preview, await createThumbnail(preview));
     }
-    return {previews};
+    return {previews, thumbnails};
   }
   const {file:packFile, dir:packDir} = builtin;
   let next;
@@ -169,14 +186,17 @@ async function prepareCard({game, builtin, uploadedFiles}, id) {
       check(bytes.length, 404);
       files.set(src, bytes);
       if (type === 'image') {
-        const preview = await readFile(previewPath(root, bytes)).catch(() => null);
-        if (preview) previews.set(src, preview);
+        const target = previewPath(root, bytes);
+        const [preview, thumbnail] = await Promise.all([target, target + '.thumb.webp'].map(
+          filename => readFile(filename).catch(() => null)
+        ));
+        addPreview(src, preview, thumbnail);
       }
     } catch {
       check(false, 409, 'Вложение недоступно. Проверьте файл в редакторе и повторите попытку.');
     }
   }
-  return {card, files, previews};
+  return {card, files, previews, thumbnails};
 }
 
 async function hostAction(room,data) {
@@ -258,7 +278,7 @@ async function handleApi(req,res,route,origin) {
     } else playerAction(room,token,data);
     room.revision++;
   }
-  return state(room,admin,admin ? null : room.clients.get(token) ?? null,origin);
+  return state(room,admin,admin ? null : room.clients.get(token) ?? null,origin,req.headers['x-quiz-view']);
 }
 
 const server = http.createServer(async(req,res)=>{
@@ -291,13 +311,19 @@ const server = http.createServer(async(req,res)=>{
     const page = /^\/(host|play)\/([A-F0-9]{12})$/.exec(route);
     if (page) getRoom(page[2],req,page[1]==='host');
     if (route==='/play' && hostKey) check(false,404,'Откройте ссылку на комнату из приглашения ведущего.');
+    const pageRoute = page ? '/' + page[1] : (route==='/host' && hostKey ? '/rooms' : route);
+    if (['/host', '/play', '/rooms'].includes(pageRoute)) {
+      const artwork = ['festive-frame-lush.png?v=soft'];
+      if (pageRoute !== '/rooms') artwork.push('winter-players.jpg', 'winter-players-extra.png');
+      if (pageRoute === '/host') artwork.push('family-art.jpg');
+      res.setHeader('Link', artwork.map(name => '</media/' + name + '>; rel=preload; as=image').join(', '));
+    }
     if (page?.[1]==='host') {
       // Вложенный URL ведущего использует те же относительные пути, что и локальный index.html.
       const html = await readFile(path.join(root,'index.html'),'utf8');
       res.setHeader('Content-Type',types['.html']);
       return res.end(html.replace('<head>','<head><base href="/">'));
     }
-    const pageRoute = page ? '/play' : (route==='/host' && hostKey ? '/rooms' : route);
     const attachment = /^\/(question-attachment|revealed-attachment|attachment)(?:\/([A-F0-9]{12}))?\/([a-f0-9-]+)\/(\d+)$/.exec(route);
     let filename;
     if (route.startsWith('/builtin-asset/')) {

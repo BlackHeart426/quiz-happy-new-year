@@ -12,6 +12,7 @@ const portrait = i => '<span aria-hidden="true" class="portrait portrait-'+i+'">
 let state, layout, drawn = -1, remainingUntil = 0, submittingTurn = null;
 async function request(data) {
   const options=data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {cache:'no-store'};
+  options.headers = { ...options.headers, 'X-Quiz-View': quizView(state?.hero == null ? null : state) };
   const response = await fetch(endpoint,{...options,signal:AbortSignal.timeout(8000)});
   if (!response.ok) throw Object.assign(new Error(await response.text()), {status:response.status});
   return response.json();
@@ -166,7 +167,11 @@ function apply(s) {
     else if(phase==='board')scene.innerHTML=board(s);
     else if(s.standings)scene.innerHTML=`<div class="results">${resultsHeading(s)}
       <div class="standings"></div><p class="own-score" aria-live="polite"></p></div>`;
-    else scene.innerHTML=card(s);
+    else {
+      scene.innerHTML=card(s);
+      const items = phase === 'review' ? s.media : s.question.media;
+      showThumbnail(scene.querySelector('.photo-mount img'), items.find(item => item.type === 'image')?.thumbnail);
+    }
     quizSound.syncMedia();
     // У игрока видны все вложения. Запускаем один фрагмент, отдавая приоритет видео.
     const autoplay = scene.querySelector('video') ||
@@ -303,6 +308,7 @@ scene.addEventListener('click',async event=>{
     if (!source?.naturalWidth) return;
     const image = source.cloneNode();
     image.removeAttribute('class');
+    image.style.removeProperty('width');
     image.style.setProperty('--ratio', source.naturalWidth / source.naturalHeight);
     photoStage.replaceChildren(image);
     photoViewer.showModal();
